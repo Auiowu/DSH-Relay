@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,11 +38,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +82,7 @@ import com.dshrelay.app.ui.theme.DshElevation
 import com.dshrelay.app.ui.theme.DshTheme
 import com.dshrelay.app.util.SessionUi
 import com.dshrelay.app.util.TimeFormat
+import com.dshrelay.app.util.VisibleTimeline
 import com.dshrelay.core.data.ConnectionState
 import com.dshrelay.core.data.MessageStatus
 import com.dshrelay.core.data.RelayRepository
@@ -87,6 +91,7 @@ import com.dshrelay.core.data.SessionStatus
 import com.dshrelay.core.data.TimelineItem
 import com.dshrelay.core.data.ToolStatus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 private class DetailStoreOwner : ViewModelStoreOwner {
     override val viewModelStore: ViewModelStore = ViewModelStore()
@@ -140,9 +145,13 @@ fun SessionDetailScreen(
     val overlayFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val isAtBottom by remember { derivedStateOf { !listState.canScrollBackward } }
     val latestDetail by rememberUpdatedState(detail)
+    val followController = remember { ScrollFollowController() }
+    var sendPinRequest by remember { mutableIntStateOf(0) }
     val now = remember { System.currentTimeMillis() }
+    // Every list/index/scroll computation below uses this filtered timeline (empty non-streaming
+    // assistant messages are hidden), so keys, dividers and pin counts never get out of sync.
+    val visibleItems = remember(detail.items) { VisibleTimeline.visible(detail.items) }
 
     BackHandler {
         when {
@@ -168,33 +177,77 @@ fun SessionDetailScreen(
         }
     }
 
-    // Pin the view to the newest item while the user is at the bottom (including streaming deltas).
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            val last = latestDetail.items.lastOrNull()
-            val signature = when (last) {
-                is TimelineItem.AssistantMessage -> "${last.id}:${last.content.length}:${last.status}:${last.streaming}"
-                is TimelineItem.ToolActivity -> "${last.id}:${last.status}:${last.summary?.length ?: 0}"
-                null -> ""
-                else -> "${last.id}:${last.timestamp}"
+    // Pin to the newest item (reverseLayout index 0) after the list has laid out new data. The signature only
+    // tracks the newest item, so prepending older pages ("加载更早") never jumps the viewport to the bottom.
+    LaunchedEffect(listState, followController) {
+        snapshotFlow { newestTimelineSignature(VisibleTimeline.visible(latestDetail.items)) }
+            .distinctUntilChanged()
+            .collect { signature ->
+                if (followController.onNewestChanged(signature)) {
+                    pinToNewest(listState, followController, expectedItemCount = latestDetail.expectedVisibleItemCount())
+                }
             }
-            signature to isAtBottom
-        }.collect { (signature, atBottom) ->
-            if (atBottom && signature.isNotEmpty()) {
-                runCatching { listState.scrollToItem(0) }
+    }
+
+    // Real user gestures are reported through interactionSource, so a drag that starts while a
+    // programmatic pin is in flight is still recognised as user intent.
+    LaunchedEffect(listState, followController) {
+        listState.interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is DragInteraction.Start -> followController.onUserDragStart()
+                is DragInteraction.Stop, is DragInteraction.Cancel -> {
+                    followController.onUserDragStop()
+                    if (!listState.isScrollInProgress) {
+                        followController.onScrollStopped(atBottom = !listState.canScrollBackward)
+                    }
+                }
             }
         }
     }
 
+    // While the user reads older messages we stop following; returning to the bottom resumes following.
+    LaunchedEffect(listState, followController) {
+        snapshotFlow { listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling ->
+                if (scrolling) {
+                    followController.onScrollStarted()
+                } else {
+                    followController.onScrollStopped(atBottom = !listState.canScrollBackward)
+                }
+            }
+    }
+
+    // Tapping send is explicit intent: pin to the newest item even if the user had scrolled up earlier.
+    LaunchedEffect(sendPinRequest, listState, followController) {
+        if (sendPinRequest > 0) {
+            pinToNewest(listState, followController, expectedItemCount = latestDetail.expectedVisibleItemCount())
+        }
+    }
+
     val imeVisible = WindowInsets.isImeVisible
-    LaunchedEffect(imeVisible) {
+    LaunchedEffect(imeVisible, listState, followController) {
         if (imeVisible) {
-            runCatching { listState.animateScrollToItem(0) }
+            followController.requestFollowBottom()
+            withFrameNanos { }
+            if (!followController.isUserGestureActive && !listState.isScrollInProgress) {
+                followController.beginProgrammaticScroll()
+                try {
+                    runCatching { listState.scrollToItem(0) }
+                } finally {
+                    followController.endProgrammaticScroll()
+                }
+            }
         }
     }
 
     val onVoiceClick: () -> Unit = { viewModel.showMessage("语音输入暂未开放，后续版本支持。") }
     val onPlusClick: () -> Unit = { viewModel.showMessage("添加附件暂未开放，后续版本支持。") }
+    val onSendClick: () -> Unit = {
+        followController.requestFollowBottom()
+        sendPinRequest += 1
+        viewModel.send()
+    }
 
     Box(Modifier.fillMaxSize().background(colors.canvas)) {
         Column(
@@ -216,6 +269,7 @@ fun SessionDetailScreen(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 TimelineContent(
                     detail = detail,
+                    visibleItems = visibleItems,
                     listState = listState,
                     expandedTools = expandedTools,
                     loadingOlder = loadingOlder,
@@ -238,7 +292,7 @@ fun SessionDetailScreen(
                 ExpandedComposer(
                     draft = draft,
                     onDraftChange = viewModel::onDraftChange,
-                    onSend = viewModel::send,
+                    onSend = onSendClick,
                     sending = sending,
                     connected = connected,
                     options = options,
@@ -265,7 +319,7 @@ fun SessionDetailScreen(
                 ExpandedComposer(
                     draft = draft,
                     onDraftChange = viewModel::onDraftChange,
-                    onSend = viewModel::send,
+                    onSend = onSendClick,
                     sending = sending,
                     connected = connected,
                     options = options,
@@ -324,6 +378,37 @@ fun SessionDetailScreen(
         )
     }
 }
+
+private fun SessionDetail.expectedVisibleItemCount(): Int =
+    VisibleTimeline.visible(items).size + if (hasMoreBefore) 1 else 0
+
+/**
+ * Jump to the newest item after the LazyColumn has applied the new data. Waiting for layoutInfo to
+ * report the expected item count avoids scrolling against the previous item list (the original bug).
+ * The programmatic window only wraps the actual scroll and is skipped entirely if the user is
+ * dragging/flinging or the follow state changed while waiting for layout.
+ */
+private suspend fun pinToNewest(
+    listState: LazyListState,
+    controller: ScrollFollowController,
+    expectedItemCount: Int,
+) {
+    var frames = 0
+    while (listState.layoutInfo.totalItemsCount < expectedItemCount && frames < MAX_PIN_WAIT_FRAMES) {
+        withFrameNanos { }
+        frames += 1
+    }
+    withFrameNanos { }
+    if (!controller.shouldPerformPin() || listState.isScrollInProgress) return
+    controller.beginProgrammaticScroll()
+    try {
+        runCatching { listState.scrollToItem(0) }
+    } finally {
+        controller.endProgrammaticScroll()
+    }
+}
+
+private const val MAX_PIN_WAIT_FRAMES = 10
 
 @Composable
 private fun DetailTopBar(detail: SessionDetail, onBack: () -> Unit) {
@@ -430,6 +515,7 @@ private fun StopBar(cancelling: Boolean, onStop: () -> Unit) {
 @Composable
 private fun TimelineContent(
     detail: SessionDetail,
+    visibleItems: List<TimelineItem>,
     listState: LazyListState,
     expandedTools: Set<String>,
     loadingOlder: Boolean,
@@ -440,25 +526,25 @@ private fun TimelineContent(
 ) {
     val colors = DshTheme.colors
     val type = DshTheme.typography
-    val items = detail.items
+    val hasAnyItems = visibleItems.isNotEmpty() || detail.hasMoreBefore
     val loadError = detail.error
 
     when {
-        items.isEmpty() && !loadError.isNullOrBlank() -> ErrorState(
+        detail.items.isEmpty() && !loadError.isNullOrBlank() -> ErrorState(
             title = "会话加载失败",
             detail = loadError,
             onRetry = onRetryLoad,
             modifier = Modifier.fillMaxSize(),
         )
-        items.isEmpty() && detail.loading -> LoadingState("正在加载会话…", Modifier.fillMaxSize())
-        items.isEmpty() -> EmptyState(
+        detail.items.isEmpty() && detail.loading -> LoadingState("正在加载会话…", Modifier.fillMaxSize())
+        !hasAnyItems -> EmptyState(
             title = "还没有消息",
             description = "在下方输入框给 DSH 发第一条消息，开始这段对话。",
             modifier = Modifier.fillMaxSize(),
         )
         else -> {
-            val latestUserIndex = remember(items) { items.indexOfLast { it is TimelineItem.UserMessage } }
-            val reversed = items.asReversed()
+            val latestUserIndex = remember(visibleItems) { visibleItems.indexOfLast { it is TimelineItem.UserMessage } }
+            val reversed = visibleItems.asReversed()
             LazyColumn(
                 state = listState,
                 reverseLayout = true,
@@ -470,8 +556,8 @@ private fun TimelineContent(
                     key = { _, item -> item.id },
                     contentType = { _, item -> timelineContentType(item) },
                 ) { index, item ->
-                    val chronoIndex = items.lastIndex - index
-                    val older = items.getOrNull(chronoIndex - 1)
+                    val chronoIndex = visibleItems.lastIndex - index
+                    val older = visibleItems.getOrNull(chronoIndex - 1)
                     val showDivider = item.timestamp > 0L &&
                         (older == null || item.timestamp - older.timestamp > TIMELINE_DIVIDER_GAP_MS)
                     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {

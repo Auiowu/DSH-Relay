@@ -301,7 +301,7 @@ private fun SessionRow(
                     color = colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f),
                 )
                 if (statusText != null) {
                     Spacer(Modifier.width(8.dp))
@@ -309,7 +309,6 @@ private fun SessionRow(
                     Spacer(Modifier.width(5.dp))
                     Text(statusText, style = type.captionMedium, color = colors.ink2, maxLines = 1)
                 }
-                Spacer(Modifier.weight(1f))
                 if (relative.isNotBlank()) {
                     Spacer(Modifier.width(8.dp))
                     Text(relative, style = type.caption, color = colors.ink3, maxLines = 1)
