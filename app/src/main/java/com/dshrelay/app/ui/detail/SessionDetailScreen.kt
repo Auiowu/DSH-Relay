@@ -37,11 +37,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +89,7 @@ import com.dshrelay.core.data.SessionStatus
 import com.dshrelay.core.data.TimelineItem
 import com.dshrelay.core.data.ToolStatus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 private class DetailStoreOwner : ViewModelStoreOwner {
     override val viewModelStore: ViewModelStore = ViewModelStore()
@@ -140,8 +143,9 @@ fun SessionDetailScreen(
     val overlayFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val isAtBottom by remember { derivedStateOf { !listState.canScrollBackward } }
     val latestDetail by rememberUpdatedState(detail)
+    val followController = remember { ScrollFollowController() }
+    var sendPinRequest by remember { mutableIntStateOf(0) }
     val now = remember { System.currentTimeMillis() }
 
     BackHandler {
@@ -168,33 +172,59 @@ fun SessionDetailScreen(
         }
     }
 
-    // Pin the view to the newest item while the user is at the bottom (including streaming deltas).
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            val last = latestDetail.items.lastOrNull()
-            val signature = when (last) {
-                is TimelineItem.AssistantMessage -> "${last.id}:${last.content.length}:${last.status}:${last.streaming}"
-                is TimelineItem.ToolActivity -> "${last.id}:${last.status}:${last.summary?.length ?: 0}"
-                null -> ""
-                else -> "${last.id}:${last.timestamp}"
+    // Pin to the newest item (reverseLayout index 0) after the list has laid out new data. The signature only
+    // tracks the newest item, so prepending older pages ("加载更早") never jumps the viewport to the bottom.
+    LaunchedEffect(listState, followController) {
+        snapshotFlow { newestTimelineSignature(latestDetail.items) }
+            .distinctUntilChanged()
+            .collect { signature ->
+                if (followController.onNewestChanged(signature)) {
+                    pinToNewest(listState, followController, expectedItemCount = latestDetail.expectedItemCount())
+                }
             }
-            signature to isAtBottom
-        }.collect { (signature, atBottom) ->
-            if (atBottom && signature.isNotEmpty()) {
-                runCatching { listState.scrollToItem(0) }
+    }
+
+    // Track whether a scroll was user-initiated. While the user reads older messages we stop following;
+    // returning to the bottom (or tapping send) resumes following.
+    LaunchedEffect(listState, followController) {
+        snapshotFlow { listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling ->
+                if (scrolling) {
+                    followController.onScrollStarted()
+                } else {
+                    followController.onScrollStopped(atBottom = !listState.canScrollBackward)
+                }
             }
+    }
+
+    // Tapping send is explicit intent: pin to the newest item even if the user had scrolled up earlier.
+    LaunchedEffect(sendPinRequest, listState, followController) {
+        if (sendPinRequest > 0) {
+            pinToNewest(listState, followController, expectedItemCount = latestDetail.expectedItemCount())
         }
     }
 
     val imeVisible = WindowInsets.isImeVisible
-    LaunchedEffect(imeVisible) {
+    LaunchedEffect(imeVisible, listState, followController) {
         if (imeVisible) {
-            runCatching { listState.animateScrollToItem(0) }
+            followController.beginProgrammaticScroll()
+            try {
+                withFrameNanos { }
+                runCatching { listState.scrollToItem(0) }
+            } finally {
+                followController.endProgrammaticScroll()
+            }
         }
     }
 
     val onVoiceClick: () -> Unit = { viewModel.showMessage("语音输入暂未开放，后续版本支持。") }
     val onPlusClick: () -> Unit = { viewModel.showMessage("添加附件暂未开放，后续版本支持。") }
+    val onSendClick: () -> Unit = {
+        followController.requestFollowBottom()
+        sendPinRequest += 1
+        viewModel.send()
+    }
 
     Box(Modifier.fillMaxSize().background(colors.canvas)) {
         Column(
@@ -238,7 +268,7 @@ fun SessionDetailScreen(
                 ExpandedComposer(
                     draft = draft,
                     onDraftChange = viewModel::onDraftChange,
-                    onSend = viewModel::send,
+                    onSend = onSendClick,
                     sending = sending,
                     connected = connected,
                     options = options,
@@ -265,7 +295,7 @@ fun SessionDetailScreen(
                 ExpandedComposer(
                     draft = draft,
                     onDraftChange = viewModel::onDraftChange,
-                    onSend = viewModel::send,
+                    onSend = onSendClick,
                     sending = sending,
                     connected = connected,
                     options = options,
@@ -324,6 +354,33 @@ fun SessionDetailScreen(
         )
     }
 }
+
+private fun SessionDetail.expectedItemCount(): Int = items.size + if (hasMoreBefore) 1 else 0
+
+/**
+ * Jump to the newest item after the LazyColumn has applied the new data. Waiting for layoutInfo to
+ * report the expected item count avoids scrolling against the previous item list (the original bug).
+ */
+private suspend fun pinToNewest(
+    listState: LazyListState,
+    controller: ScrollFollowController,
+    expectedItemCount: Int,
+) {
+    controller.beginProgrammaticScroll()
+    try {
+        var frames = 0
+        while (listState.layoutInfo.totalItemsCount < expectedItemCount && frames < MAX_PIN_WAIT_FRAMES) {
+            withFrameNanos { }
+            frames += 1
+        }
+        withFrameNanos { }
+        runCatching { listState.scrollToItem(0) }
+    } finally {
+        controller.endProgrammaticScroll()
+    }
+}
+
+private const val MAX_PIN_WAIT_FRAMES = 10
 
 @Composable
 private fun DetailTopBar(detail: SessionDetail, onBack: () -> Unit) {
