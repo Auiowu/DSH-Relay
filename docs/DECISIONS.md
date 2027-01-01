@@ -82,7 +82,7 @@
 - **背景**：首版连接模型为用户确认的局域网直连；协议与安全基线由工作区 WS-005 / WS-008 落盘。
 - **决定**：手机与插件在同一局域网内直连，HTTPS/WSS 同端口（默认 `48765`），不经过中继。配对使用 `dshrelay://pair?...` URI（主机、端口、证书指纹、一次性配对码等）；客户端仅信任叶证书 DER SHA-256 等于配对 URI 指纹的证书，不咨询系统 CA、无回退，并以同一指纹校验替代系统主机名校验。配对成功后设备令牌只保存在 Android Keystore（AES-256-GCM 加密，SharedPreferences 仅存 IV/密文）；令牌仅用于 `Authorization: Bearer` 头，不放 URL。禁用明文流量。
 - **理由**：局域网直连让首版不依赖中继部署；指纹 pin 抵御中间人，Keystore 防止令牌明文落盘，符合 D4 安全基线。
-- **影响**：`core/data` 的 `PinnedTls`、`KeystoreTokenVault`、`DefaultRelayRepository`、`RelayApi`、`Ws.kt`；`app` 的配对页与 Manifest 配置；安全验证状态见 [`SECURITY.md`](SECURITY.md)。真机 Keystore 与局域网端到端尚未验证。
+- **影响**：`core/data` 的 `PinnedTls`、`KeystoreTokenVault`、`DefaultRelayRepository`、`RelayApi`、`Ws.kt`；`app` 的配对页与 Manifest 配置；安全验证状态见 [`SECURITY.md`](SECURITY.md)。真机首轮已验收配对 token Keystore 保存/重启恢复、TLS pin 握手与撤销（2027-01-01）；Keystore 密钥失效/轮换、证书不匹配/轮换与真实 DSH 写路径未验证。
 - **相关文档**：[`SECURITY.md`](SECURITY.md)、[`ARCHITECTURE.md`](ARCHITECTURE.md)
 
 ## A-006 协议权威与 vendor 契约快照
@@ -102,7 +102,7 @@
 - **背景**：设计阶段已产出 Figma 规范与用户偏好；首版需要在有限范围内实现可用的三 Tab 与会话详情交互，并避免展示不能工作的入口。
 - **决定**：按设计 token 实现浅/深/跟随系统主题；配对页支持粘贴 pairing URI 与设备名；主界面三 Tab（任务/项目/我的）；会话详情用 `reverseLayout` 稳定 key 列表、流式输出、工具折叠、加载更早、停止、自动跟随底部与重试；输入区折叠 56 dp / 展开 132 dp，提供模型、推理等级、团队协作三行选择器与弹层，模型/推理/团队数据全部来自服务端 `options` 与 `session settings`，不支持时置灰并提示。与设计稿的偏差按实际能力记录（见 [`PRODUCT.md`](PRODUCT.md)）：任务 Tab 为已有会话列表不新建会话、项目页仅列表与刷新、“我的”页不保留 5 行占位菜单、使用系统字体、仅 URI 粘贴配对。
 - **理由**：优先交付真实可用、可验证的闭环；不伪造服务端未提供的能力；减少无法工作的入口带来的误导。
-- **影响**：`app/src/main/java/com/dshrelay/app/ui/**`、`app/src/main/res/**`；UI 视觉与交互的真机/模拟器验收尚未完成。
+- **影响**：`app/src/main/java/com/dshrelay/app/ui/**`、`app/src/main/res/**`；2027-01-01 已完成真机首轮验收（模拟中继全流程 + 真实插件只读联调），D1–D5 修复复测通过（见 [`TESTING.md`](TESTING.md)）；横屏/字体缩放/IME 与真实 DSH 写路径未验证。
 - **相关文档**：[`PRODUCT.md`](PRODUCT.md)、[`ARCHITECTURE.md`](ARCHITECTURE.md)
 
 ## A-008 首版 MVP 范围与不做清单
@@ -128,7 +128,7 @@
 - **日期**：2027-01-01
 - **状态**：已接受（工程决定，随用户授权开工）
 - **背景**：需要明确首版依赖边界、测试层级与“什么算验证过”，防止把单元测试或设计稿当成真机验收。
-- **决定**：依赖版本集中在 `gradle/libs.versions.toml`；运行时使用 OkHttp 4.12.0、kotlinx.serialization 1.8.1、coroutines 1.10.2、Room 2.7.1、lifecycle 2.9.0、navigation-compose 2.9.0、activity-compose 1.10.1、core-ktx 1.16.0；`coroutines-test`、`mockwebserver`、`okhttp-tls` 仅用于测试；不引入 Hilt/Koin/Retrofit。测试为 JUnit 4（protocol 47、data 65、app 51，合计 163 项），配 `core:data:lintDebug`、`app:lintDebug` 与 `assembleDebug`。验证口径：自动化测试与 CI 可证明“已实现/单元测试覆盖”；真机运行、Compose 实际渲染、真实 Keystore/Room、真实局域网端到端、性能基准属于“未验证”，在补齐证据前不得标为已验证。
+- **决定**：依赖版本集中在 `gradle/libs.versions.toml`；运行时使用 OkHttp 4.12.0、kotlinx.serialization 1.8.1、coroutines 1.10.2、Room 2.7.1、lifecycle 2.9.0、navigation-compose 2.9.0、activity-compose 1.10.1、core-ktx 1.16.0；`coroutines-test`、`mockwebserver`、`okhttp-tls` 仅用于测试；不引入 Hilt/Koin/Retrofit。测试为 JUnit 4（当前 protocol 47、data 71、app 74，合计 192 项；PR #7–#9 后新增取消/失败清理与滚动/过滤/文案测试），配 `core:data:lintDebug`、`app:lintDebug` 与 `assembleDebug`。验证口径：自动化测试与 CI 可证明“已实现/单元测试覆盖”；真机首轮验收（2027-01-01）已覆盖模拟中继全流程与真实插件只读联调，真实 DSH 写操作、弱网/后台、性能量化等仍属“未验证”。
 - **理由**：最小依赖降低维护与安全面；分层测试保证核心协议/投影/网络逻辑可快速回归；明确验证口径避免过度宣称。
 - **影响**：`gradle/libs.versions.toml`、各模块 `build.gradle.kts`、[`TESTING.md`](TESTING.md)、[`SECURITY.md`](SECURITY.md)；后续新增依赖或测试层需说明理由并更新文档。
 

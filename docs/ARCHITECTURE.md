@@ -1,6 +1,6 @@
 # 架构说明 — 手机端
 
-> 状态：**首版 Android 已实现**（合入 `main`，以代码、PR 与 Android CI 为准）；真机与真实局域网端到端尚未验证。  
+> 状态：**首版 Android 已实现**（合入 `main`，以代码、PR 与 Android CI 为准）；2027-01-01 完成真机首轮验收与 D1–D5 修复（模拟中继全流程 + 真实插件 v0.1.0-preview.3 只读联调）；真实 DSH 写操作、弱网/后台、性能量化等尚未验证。
 > 更新日期：2027-01-01
 
 ## 1. 系统位置
@@ -79,7 +79,7 @@
 - **会话详情**（`SessionDetailScreen` + `SessionDetailViewModel`）：顶栏、连接横幅（连接中/重连中/离线 + 重试）、`LazyColumn(reverseLayout = true)` 稳定 key、用户气泡/助手卡片/流式标记/失败与取消标签、基础 Markdown-lite、工具活动折叠卡、15 分钟/跨日时间分割、加载更早、仅当用户位于底部时跟随流式滚动、错误重试、运行中“停止”。
 - **输入增强**（`Composer`）：折叠 56 dp 胶囊 / 展开 132 dp 输入卡；最多 6 行内滚动；模型胶囊（仅名称 + chevron）、语音与加号入口（当前提示暂未开放）；模型/推理等级/团队协作三行选择器与弹层（团队含开关、并行上限步进器与说明卡）；模型/推理/团队全部来自服务端 `options` 与 `session settings`，不支持时置灰或提示。发送防重复；失败保留草稿并提示。
 - **状态管理**：ViewModel 通过 `RelayRepository` 的 `StateFlow`/`Flow` 观察连接、会话、详情；UI 不直接访问网络或数据库。
-- **注意**：Compose 实际渲染、键盘/IME insets、412×916 与字体缩放、HyperOS 后台行为均未在真机或模拟器验证；相关界面语义以代码与设计规范为准，不能视为视觉验收通过。
+- **注意**：真机首轮验收（Redmi K70 至尊版，Android 17）已人工验证浅/深/跟随系统主题、详情滚动/自动跟随（D1）、取消清理（D2）、配对帮助文案（D3）、标题宽度（D4）、空正文助手气泡过滤（D5）等；横屏、系统字体缩放、IME/键盘 insets、412×916、HyperOS 后台行为仍未验证。
 
 ## 6. 依赖与版本
 
@@ -143,9 +143,9 @@
 | 方面 | 已验证（自动化测试 / CI） | 未验证（需真机或真实环境） |
 | --- | --- | --- |
 | 协议 | DTO/帧/未知字段容忍、PairingUri、指纹、SettingsPatch、vendor fixtures 契约测试（47 项） | 与真实插件服务端的长期兼容性 |
-| 数据与网络 | REST 头/路径/错误映射（MockWebServer）、TLS pin 匹配/拒绝/主机名替换、WS 心跳/关闭码/退避、仓库状态流/发送幂等/设置/撤销、事件投影（65 项） | 真实局域网端到端配对/收发/重连、弱网、进程被杀恢复、IPv6、多设备并发 |
-| UI | ViewModel 行为与纯逻辑（51 项）、Debug 构建与 lint | Compose 实际渲染与视觉截图、412×916、字体缩放、IME/键盘 insets、HyperOS 后台 |
-| 存储安全 | 代码与静态配置（Keystore 加密、备份排除、明文禁用、权限） | 真机 Keystore/Room 行为、证书轮换、截屏/通知泄露场景 |
+| 数据与网络 | REST 头/路径/错误映射（MockWebServer）、TLS pin 匹配/拒绝/主机名替换、WS 心跳/关闭码/退避、仓库状态流/发送幂等/设置/撤销、事件投影（71 项） | 真实 DSH 写路径、弱网、进程被杀恢复、IPv6、多设备并发 |
+| UI | ViewModel 行为与纯逻辑（74 项）、Debug 构建与 lint；真机首轮人工验收（主题、滚动跟随、D1–D5 修复复测） | 横屏、412×916、字体缩放、IME/键盘 insets、HyperOS 后台、真实 DSH 写路径与自动滚动 |
+| 存储安全 | 代码与静态配置（Keystore 加密、备份排除、明文禁用、权限）；真机配对 token Keystore 保存/重启恢复与撤销成功 | Keystore 密钥失效/轮换、证书不匹配/轮换、真实 DSH 写路径、截屏/通知泄露场景 |
 | 性能 | 无 | 长会话帧率、内存、冷启动耗时 |
 | CI / 发布 | Android CI 通过；Release Android 手动触发冒烟 success（仅 build artifact，release job skipped，未创建 Release） | `v*` tag push 创建草稿 pre-release 路径、同 tag 拒绝覆盖、release 签名与正式分发 |
 

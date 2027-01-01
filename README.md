@@ -4,9 +4,11 @@
 
 ## 状态
 
-- **阶段**：正式制作阶段（2027-01-01 起）。首版 Android 切片已实现并合并到 `main`：工程地基（PR #1）、协议与数据核心（PR #2，`19ba8bd`）、Compose 界面与交互（PR #3，`7183911`）。
-- **实现**：`:core:protocol` + `:core:data` + `:app` 三个模块可构建；自动化测试 163 项通过，lint 0 errors，`assembleDebug` 成功，Android CI 通过（详见 [`docs/TESTING.md`](docs/TESTING.md)）。
-- **未验证 / 未发布**：尚未在真机（红米 K70 至尊版 / HyperOS）或模拟器上运行与截图，未与真实插件端在局域网端到端联调；没有 release 签名、安装包发布或分发渠道；许可证与分发方式（D6）仍**待定**。详见[未验证与已知限制](#未验证与已知限制)。
+- **阶段**：正式制作阶段（2027-01-01 起）。首版 Android 切片已实现并合并到 `main`：工程地基（PR #1）、协议与数据核心（PR #2，`19ba8bd`）、Compose 界面与交互（PR #3，`7183911`）；真机首轮验收与 D1–D5 修复已合并（PR #7 `0598af7`、PR #8 `070b051`、PR #9 `82a4a44`，当前 `main` = `82a4a44`）。
+- **实现**：`:core:protocol` + `:core:data` + `:app` 三个模块可构建；自动化测试 **192 项**通过（`core:protocol` 47 + `core:data` 71 + `app` 74），lint 0 errors，`assembleDebug` 成功，Android CI 通过（详见 [`docs/TESTING.md`](docs/TESTING.md)）。
+- **真机验证**：2027-01-01 在真机（Redmi K70 至尊版 2407FRK8EC，Android 17/API 37，1220×2712，520dpi）通过 USB adb 安装修复版 debug APK 完成首轮验收：使用测试用本地模拟中继跑通配对、任务列表、详情、发送/流式/取消、模型/推理/团队三弹层、项目/我的、浅色/深色/跟随系统、重启保持、断开并忘记；并用真实 DSH 中已授权安装的插件 **v0.1.0-preview.3** 做只读联调（配对、真实任务列表与历史、Markdown/工具卡、真实模型/推理档位、项目工作区、撤销配对）。冷启动约 537ms、总 PSS 约 158MB，无崩溃/ANR。
+- **未验证 / 未发布**：真实 DSH 的写操作（发送消息、取消、修改真实会话设置）因只读限制未验证；真实 DSH 上的 D1 自动滚动仅在模拟中继复测；横屏、系统字体缩放、弱网/断网长时间重连、加载更早到底、工具卡展开、空剪贴板、推送等未测。没有 release 签名、正式安装包或分发渠道；许可证与分发方式（D6）仍**待定**。详见[未验证与已知限制](#未验证与已知限制)。
+- **插件预览版**：当前有效的预发布为 **v0.1.0-preview.3**（[插件仓库 Releases](https://github.com/Auiowu/dsh-plugin-relay/releases)）；preview.1（ESM 动态 require 问题）与 preview.2（多网卡默认 host 误选虚拟网卡）已作废。
 
 ## 定位
 
@@ -52,7 +54,7 @@
 
 ## 功能清单（首版已实现）
 
-以下能力已合入 `main` 并有自动化测试/CI 覆盖；标注“未验证”的部分不能视为已通过真机验收。
+以下能力已合入 `main` 并有自动化测试/CI 覆盖；真机首轮验收（2027-01-01）覆盖了主要界面与模拟中继全流程，但标注“未验证”的部分不能视为已通过真机验收。
 
 | 能力 | 实现状态 |
 | --- | --- |
@@ -98,7 +100,7 @@
 4. App 校验 URI → 以 URI 中的证书指纹 pin 该服务器的 TLS 证书 → `POST /v1/pair` 换取设备令牌 → 保存到 Android Keystore → 建立 WSS 连接并进入三 Tab 主界面。
 5. 在“任务”中进入已有会话查看/发送消息/停止任务，在输入区调整模型、推理等级与团队协作（以服务端能力为准）。
 
-> **重要（未验证）**：截至 2027-01-01，真实插件在 DSH 运行时中的端到端配对/收发/重连、真机局域网连通性均**未验证**。当前仅在单元测试中用 `MockWebServer` 自签 TLS 与内存实现模拟服务端；本流程的可用性需后续真机联调确认。
+> **真机验证范围（2027-01-01）**：已在真机（Redmi K70 至尊版，Android 17）上用测试用本地模拟中继（真实插件 TLS/WSS server + FakeBackend）跑通配对、任务列表、详情、发送/流式/取消、模型/推理/团队三弹层、项目/我的、主题、重启保持与断开配对；并用真实 DSH 中已授权安装的插件 v0.1.0-preview.3 完成**只读**联调（配对、真实任务列表/历史/工具卡、真实模型与推理档位、项目工作区、撤销配对）。**未验证**：真实 DSH 的写操作（发送/取消/改真实会话设置）、真实 DSH 上的 D1 自动滚动（仅在模拟中继复测）、弱网/断网长时间重连、进程被杀恢复、横屏、系统字体缩放、加载更早到底、工具卡展开、空剪贴板与推送。详见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 ## 安全摘要
 
@@ -111,28 +113,28 @@
 
 ## 测试结果与 CI
 
-截至 2027-01-01（`main` = `7183911`）：
+截至 2027-01-01（`main` = `82a4a44`）：
 
 | 检查 | 结果 | 证据 |
 | --- | --- | --- |
 | `:core:protocol:test` | 47 项通过 | Android CI |
-| `:core:data:testDebugUnitTest` | 65 项通过 | Android CI |
-| `:app:testDebugUnitTest` | 51 项通过 | Android CI |
-| 合计 | 163 项通过 | 以上三模块 |
+| `:core:data:testDebugUnitTest` | 71 项通过（新增取消/失败清理等 6 项） | Android CI |
+| `:app:testDebugUnitTest` | 74 项通过（8 个测试类：AppViewModel 7、PairingViewModel 9、HomeViewModel 4、PureLogic 13、SessionDetailViewModel 18、PairingCopy 3、ScrollFollowController 15、VisibleTimeline 5） | Android CI |
+| 合计 | **192 项通过** | 47 + 71 + 74 |
 | lint | 0 errors；`app` 1 warning（`ObsoleteSdkInt`）；`core:data` 3 warnings（同步提交/自定义 trust manager 相关，以 CI 日志为准） | Android CI |
 | `assembleDebug` | 成功，产出 debug APK artifact | Android CI |
-| CI（PR #2，core） | success（run 53102368987） | Actions |
-| CI（PR #3，UI） | success（run 53103449773） | Actions |
-| CI（`main` push，`7183911`） | success（run 53103921717） | Actions |
+| CI（PR #7，D2） | success（run 53111893722） | Actions |
+| CI（PR #8，D1/D3/D4/D5） | success（run 53113051097） | Actions |
+| CI（PR #9，D1 自动跟随） | success（run 53116075142） | Actions |
+| CI（`main` push，`82a4a44`） | success（run 53116851314） | Actions |
 
 CI 工作流：`.github/workflows/android.yml`（Android CI，`ubuntu-latest`，JDK 17，SDK platform 35 + build-tools 35.0.0）。发布侧只有 `.github/workflows/release.yml`（Release Android，草稿 pre-release，仅 debug 构建）；2027-01-01 冒烟：手动 `workflow_dispatch` run 53105867676 success、Draft pre-release 被跳过且未创建任何 Release；同日 `main` 的 Android CI run 53105790965 success。
 
 ## 未验证与已知限制
 
-- 未在真机红米 K70 至尊版 / HyperOS 或任何模拟器上运行与截图：Compose 实际渲染与视觉验收、412×916 与字体缩放、IME/键盘 insets、HyperOS 后台/前台行为均未验证。
-- 未与真实插件端完成局域网端到端联调，也未在真实 DSH 运行时加载插件；网络层只由 `MockWebServer` 自签 TLS 与测试桩验证。
-- 真实 Android Keystore 与 Room 的真机行为、IPv6 局域网互通、多设备并发、弱网/进程被杀后恢复均未验证。
-- 未做性能压测：长会话帧率、内存、冷启动耗时没有实测数据。
+- 真机首轮验收已完成（Redmi K70 至尊版，Android 17；模拟中继全流程 + 真实插件 v0.1.0-preview.3 只读联调），详见 [`docs/TESTING.md`](docs/TESTING.md)。**未测 / 未验证**：真实 DSH 的写操作（发送/取消/修改真实会话设置）；真实 DSH 上的 D1 自动滚动（仅在模拟中继复测）；横屏、系统字体缩放、IME/键盘 insets；弱网/断网长时间重连、进程被杀恢复；加载更早到底、工具卡展开、空剪贴板、通知推送。
+- 未做性能量化压测：冷启动约 537ms、总 PSS 约 158MB 为真机首轮单次观测；长会话帧率、内存峰值、内存/帧率量化未测。
+- 真实 Android Keystore 的配对写入与重启恢复已在真机通过；Keystore 密钥失效/轮换、证书轮换、真机证书不匹配/中间人负向场景、IPv6 局域网互通、多设备并发未验证。
 - 未做发布签名、release 构建验证、应用商店分发；Release Android 的 `v*` tag 创建草稿 Release 路径未实测；许可证与分发渠道（D6）待定。
 - 未实现：中继/外网、iOS、语音输入、附件/图片上传、通知推送、QR 扫码、新建/删除会话、多用户、应用锁/生物识别、手工 host/port 输入。
 

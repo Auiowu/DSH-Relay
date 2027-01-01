@@ -60,7 +60,8 @@ app/
     │   │   │   │   ├── SessionDetailScreen.kt   # 消息列表、工具卡、加载更早、停止、连接横幅
     │   │   │   │   ├── SessionDetailViewModel.kt # 会话详情与设置动作
     │   │   │   │   ├── Composer.kt             # 折叠/展开输入区、模型/推理/团队选择器与弹层
-    │   │   │   │   └── MarkdownText.kt         # Markdown-lite 渲染
+    │   │   │   │   ├── MarkdownText.kt         # Markdown-lite 渲染
+    │   │   │   │   └── ScrollFollowController.kt # 自动跟随决策：用户拖动/惯性后停止跟随，稳定贴底后恢复（D1）
     │   │   │   └── theme/
     │   │   │       ├── Tokens.kt          # 浅/深主题 token（颜色、字阶、圆角、阴影）
     │   │   │       └── ThemePreference.kt # 跟随系统/浅色/深色持久化
@@ -69,8 +70,10 @@ app/
     │   │   │   ├── ConnectionUi.kt        # 连接状态到 UI 文案/样式的映射
     │   │   │   ├── DeviceNames.kt         # 默认设备名
     │   │   │   ├── MarkdownLite.kt        # 轻量 Markdown 解析
+    │   │   │   ├── PairingCopy.kt         # 配对页帮助文案（指向插件 README 与 PLUGIN_DEV §5；D3）
     │   │   │   ├── PairingErrors.kt       # 配对错误中文映射
-    │   │   │   └── TimeFormat.kt          # 相对时间格式化
+    │   │   │   ├── TimeFormat.kt          # 相对时间格式化
+    │   │   │   └── VisibleTimeline.kt     # 过滤空正文且非流式的 assistant 消息（D5）
     │   │   └── res/
     │   │       ├── drawable/              # 向量图标（主题 tint）与启动图标前景/单色层
     │   │       ├── mipmap-anydpi-v26/     # 自适应启动图标（ic_launcher / ic_launcher_round）
@@ -78,12 +81,15 @@ app/
     │   │       ├── values-night/          # 深色主题资源
     │   │       └── xml/data_extraction_rules.xml  # 排除 cloud-backup 与 device-transfer 全部域
     │   └── ...
-    └── test/java/com/dshrelay/app/    # 51 项 JVM 单元测试
+    └── test/java/com/dshrelay/app/    # 74 项 JVM 单元测试（8 个测试类 + TestSupport）
         ├── AppViewModelTest.kt
         ├── HomeViewModelTest.kt
+        ├── PairingCopyTest.kt
         ├── PairingViewModelTest.kt
         ├── SessionDetailViewModelTest.kt
         ├── PureLogicTest.kt
+        ├── ScrollFollowControllerTest.kt
+        ├── VisibleTimelineTest.kt
         └── TestSupport.kt
 ```
 
@@ -132,12 +138,12 @@ core/data/
     │       ├── RelayApi.kt             # RelayApi 接口与 HttpRelayApi（HTTPS REST、Bearer、协议头、错误映射、超时）
     │       ├── PinnedTls.kt           # PinnedTrustManager、PinHostnameVerifier、PinnedTls（MODERN_TLS）、relayWsUrl
     │       ├── Ws.kt                   # RelayWsClient 监督器：hello、心跳、关闭码语义、退避重连；OkHttpWsEngine
-    │       ├── SessionProjection.kt    # 纯内存事件投影：seq 连续性、重复/缺口、未知事件、delta、乐观消息
+    │       ├── SessionProjection.kt    # 纯内存事件投影：seq 连续性、重复/缺口、未知事件、delta、乐观消息；取消/失败回合清理流式占位（D2）
     │       ├── RelayDatabase.kt        # Room 实体/DAO/数据库（paired_server、sessions、workspaces、session_events、session_settings）与 RoomRelayStore
     │       ├── RelayStore.kt           # 存储抽象接口（JVM 测试用内存实现）
     │       ├── TokenVault.kt           # TokenVault、InMemoryTokenVault、KeystoreTokenVault（AES-256-GCM）
     │       └── CoreDataPlaceholder.kt  # 模块标识占位（保留）
-    └── test/kotlin/com/dshrelay/core/data/   # 65 项 JVM 单元测试
+    └── test/kotlin/com/dshrelay/core/data/   # 71 项 JVM 单元测试
         ├── CoreDataPlaceholderTest.kt
         ├── HttpRelayApiTest.kt         # MockWebServer：协议头、Bearer、错误映射、分页/路径编码
         ├── PinnedTlsTest.kt            # 指纹匹配/拒绝、主机名校验替换、WebSocket URL

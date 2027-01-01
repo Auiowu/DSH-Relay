@@ -1,7 +1,7 @@
 # 安全说明与验证状态 — 手机端
 
 > 更新日期：2027-01-01  
-> 状态口径：`已验证`（有自动化测试或静态检查证据，并注明证据位置）、`进行中`（代码或配置已实现，但真机/真实环境未验证）、`计划`（尚未实现或未做）。真机 Keystore、真实局域网端到端、证书轮换等未验证项不得对外描述为“已验证”。
+> 状态口径：`已验证`（有自动化测试、静态检查或真机证据，并注明证据位置）、`进行中`（代码或配置已实现，但真机/真实环境未验证）、`计划`（尚未实现或未做）。2027-01-01 真机首轮验收已通过：配对 token 经 Keystore 保存并重启恢复、TLS pin 与模拟中继/真实插件 v0.1.0-preview.3 握手、断开并忘记撤销；Keystore 密钥失效/轮换、证书不匹配/轮换、真实 DSH 写路径等未验证项不得对外描述为“已验证”。
 
 ## 1. 保护对象
 
@@ -23,11 +23,11 @@
 
 | 编号 | 威胁 / 场景 | 要求与已实现措施 | 状态与证据 |
 | --- | --- | --- | --- |
-| M-01 | 手机丢失或他人拿到解锁后的手机 | 设备令牌只存 Android Keystore（AES-256-GCM，不可导出密钥），SharedPreferences 仅存 IV/密文；应用内提供“断开并忘记”（`revokeAndForget`）；应用锁/生物识别未做 | **进行中**：`KeystoreTokenVault` 代码已实现；Android Keystore 真机行为未验证；应用锁/生物识别 `计划` |
-| M-02 | 凭据落盘、备份或被日志带出 | 令牌不以明文写入偏好；主代码不使用 `android.util.Log`/`println`；令牌不放 URL；`allowBackup=false`、`fullBackupContent=false`、`dataExtractionRules` 排除 cloud-backup 与 device-transfer 全部域；CI 不注入任何签名/令牌秘密 | **部分已验证**：`HttpRelayApiTest` 断言 Bearer/协议头且缺失令牌不发请求；`PinnedTlsTest` 断言 WS URL 不含令牌；备份配置由静态检查确认；真机 Keystore 落盘与系统备份行为未验证 |
-| M-03 | 网络窃听或中间人 | 仅 HTTPS/WSS；`usesCleartextTraffic=false`；`PinnedTrustManager` 只接受叶证书 DER SHA-256 等于配对指纹的证书，不查询系统 CA、无回退；`PinHostnameVerifier` 用同一指纹替代系统主机名校验；`ConnectionSpec.MODERN_TLS`；不提供“忽略证书错误”开关 | **已验证（单元测试）**：`PinnedTlsTest` 覆盖匹配指纹接受、不同指纹拒绝、trust manager 只校验叶证书、主机名校验被替换；**未验证**：真机/真实插件端 TLS、证书过期/轮换、真实局域网中间人场景 |
-| M-04 | 深链/扫码/配对参数被构造 | 首版外部入口仅“用户粘贴 pairing URI”；`PairingUri` 严格校验 scheme/authority、主机（IPv4/IPv6 字面量）、端口范围、64 位十六进制指纹、配对码字符集与长度、重复参数、百分号编码；错误信息不回显配对码；令牌不放 URL | **已验证（单元测试）**：`PairingUriTest`（含 `codeIsNotEchoedInError`）；首版未做 QR 扫码与自动深链唤起，`计划` |
-| M-05 | 注销或凭据失效后仍可访问数据 | 401/4401/4403 清理凭据并回到配对页；4426 停止重连提示升级；`revokeAndForget` 尽力 `unpair`，无论失败与否清理令牌、配对信息与 Room 缓存 | **已验证（单元测试，内存桩）**：`RepositoryFlowTest.revokeAndForgetClearsEverythingEvenWhenUnpairFails`、`wsRevocationClearsCredentialsWhileUpgradeRequiredKeepsThem`；**未验证**：真机 Keystore/Room 清理行为 |
+| M-01 | 手机丢失或他人拿到解锁后的手机 | 设备令牌只存 Android Keystore（AES-256-GCM，不可导出密钥），SharedPreferences 仅存 IV/密文；应用内提供“断开并忘记”（`revokeAndForget`）；应用锁/生物识别未做 | **部分已验证（真机首轮）**：真机配对后 token 经 Keystore 保存，应用重启后配对恢复/自动重连正常，撤销配对成功（2027-01-01）；**未验证**：Keystore 密钥失效/轮换后的降级、真机备份导出负向；应用锁/生物识别 `计划` |
+| M-02 | 凭据落盘、备份或被日志带出 | 令牌不以明文写入偏好；主代码不使用 `android.util.Log`/`println`；令牌不放 URL；`allowBackup=false`、`fullBackupContent=false`、`dataExtractionRules` 排除 cloud-backup 与 device-transfer 全部域；CI 不注入任何签名/令牌秘密 | **部分已验证**：`HttpRelayApiTest` 断言 Bearer/协议头且缺失令牌不发请求；`PinnedTlsTest` 断言 WS URL 不含令牌；备份配置由静态检查确认；真机配对 token 经 Keystore 保存、重启后恢复连接正常（2027-01-01）；**未验证**：真机明文落盘/系统备份导出负向检验、日志泄露的主动攻击测试 |
+| M-03 | 网络窃听或中间人 | 仅 HTTPS/WSS；`usesCleartextTraffic=false`；`PinnedTrustManager` 只接受叶证书 DER SHA-256 等于配对指纹的证书，不查询系统 CA、无回退；`PinHostnameVerifier` 用同一指纹替代系统主机名校验；`ConnectionSpec.MODERN_TLS`；不提供“忽略证书错误”开关 | **已验证（单元测试 + 真机首轮）**：`PinnedTlsTest` 覆盖匹配指纹接受、不同指纹拒绝、trust manager 只校验叶证书、主机名校验被替换；真机与测试用模拟中继、真实插件 v0.1.0-preview.3 均通过 TLS pin 握手并完成只读联调（2027-01-01）；**未验证**：证书不匹配/过期/轮换、真实局域网中间人场景 |
+| M-04 | 深链/扫码/配对参数被构造 | 首版外部入口仅“用户粘贴 pairing URI”；`PairingUri` 严格校验 scheme/authority、主机（IPv4/IPv6 字面量）、端口范围、64 位十六进制指纹、配对码字符集与长度、重复参数、百分号编码；错误信息不回显配对码；令牌不放 URL | **已验证（单元测试 + 真机首轮）**：`PairingUriTest`（含 `codeIsNotEchoedInError`）；真机通过粘贴 pairing URI 与模拟中继、真实插件 v0.1.0-preview.3 配对成功（2027-01-01）；首版未做 QR 扫码与自动深链唤起，`计划` |
+| M-05 | 注销或凭据失效后仍可访问数据 | 401/4401/4403 清理凭据并回到配对页；4426 停止重连提示升级；`revokeAndForget` 尽力 `unpair`，无论失败与否清理令牌、配对信息与 Room 缓存 | **已验证（单元测试 + 真机首轮）**：`RepositoryFlowTest.revokeAndForgetClearsEverythingEvenWhenUnpairFails`、`wsRevocationClearsCredentialsWhileUpgradeRequiredKeepsThem`；真机“断开并忘记”撤销配对成功（2027-01-01）；**未验证**：真机 Keystore 密钥失效路径、Room 清理后的残留取证 |
 | M-06 | 通知、锁屏与最近任务泄露隐私 | 首版不发送通知；未实现 `FLAG_SECURE`/最近任务预览隐藏；无通知内容策略 | **计划 / 不适用**：首版无通知；最近任务/截屏保护 `计划` |
 | M-07 | 日志、错误提示、截图泄露敏感信息 | 主代码无日志输出；配对错误映射为可操作中文提示，不回显配对码；HTTP 错误信息映射不输出完整服务端响应；文档示例使用 `<placeholder>`/不可用占位值 | **已验证（单元测试/代码检索）**：`PairingUriTest`、`PairingErrors` 相关 App 单测、代码中无 `Log`/`println`；**未验证**：崩溃/系统日志、真机截图与剪贴板行为 |
 | M-08 | 运行环境风险（root、调试器、篡改包） | 不宣称能完全防御；未实现 root/调试检测与发布加固 | **计划**：首版未做；release 构建与加固未验证 |
@@ -48,9 +48,9 @@
 
 ## 5. 未验证与已知限制
 
-- 未在真机或模拟器上验证 Android Keystore 的实际写入/读取/清除与密钥失效行为；自动化测试使用 `InMemoryTokenVault`。
-- 未在真机上验证 Room（WAL）存储与清理；自动化测试使用内存 `RelayStore`。
-- 未与真实插件端在真实 DSH 运行时完成 TLS 配对、证书错误/轮换、局域网中间人、弱网、IPv6、多设备并发等真实环境验证。
+- 真机首轮已验收：配对 token 经 Android Keystore 保存、应用重启后读取恢复配对与连接、撤销配对成功；**未验证**：Keystore 密钥失效/删除后的降级、密钥轮换、真机备份导出/系统备份负向测试。自动化测试仍使用 `InMemoryTokenVault`。
+- 真机首轮已运行 Room（WAL）的基本读写与重启保持；**未验证**：Room 迁移、并发、损坏恢复及清理后的残留取证。自动化测试仍使用内存 `RelayStore`。
+- 真实插件 v0.1.0-preview.3 只读联调完成 TLS pin 配对、真实任务/历史读取与撤销；**未验证**：真实 DSH 写操作（发送/取消/改真实会话设置）、证书错误/轮换、局域网中间人、弱网/断网长时重连、进程被杀恢复、IPv6、多设备并发。
 - 未实现证书固定之外的公钥/证书轮换机制；证书更换后需重新配对（协议未提供轮换流程）。
 - 首版无通知、无应用锁/生物识别、无截屏/最近任务保护、无崩溃上报。
 - 未做依赖漏洞扫描、许可证审计与 release 构建加固；D6 许可证与分发待定。
