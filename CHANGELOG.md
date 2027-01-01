@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 2027-01-01：新增 `Release Android` 草稿发布工作流（`.github/workflows/release.yml`，触发 `push` tag `v*` 与 `workflow_dispatch`）：手动触发只构建、测试并上传 debug APK artifact（`dsh-relay-<tag 或 7 位 short sha>-debug.apk`，artifact `dsh-relay-debug-apk`）；仅 `v*` tag push 时由 `release` job 创建**草稿** GitHub pre-release（`--draft --prerelease --generate-notes`，标题 `DSH Relay <tag> (debug build)`，同 tag 已存在 Release 则拒绝覆盖）。冒烟：`main` 手动触发 run 53105867676 success（`Draft GitHub pre-release` 被 skipped，未创建任何 Release）；**真实 `v*` tag 路径未实测**。未配置签名密钥/正式签名，D6 分发仍待定。
+
 ### Notes
 
 - 后续改动记录于此。
@@ -27,7 +31,7 @@
 
 ### Known limitations / 未验证
 
-- **未发布**：无 release 签名、无正式安装包或分发渠道；许可证与分发方式（D6）仍待定；CI 仅产出 debug APK artifact。
+- **未发布**：无 release 签名、无正式安装包或分发渠道；许可证与分发方式（D6）仍待定；Android CI 仅产出 debug APK artifact（草稿 Release 工作流见 Unreleased）。
 - **未真机验证**：未在红米 K70 至尊版 / HyperOS 或模拟器上运行与截图；Compose 实际渲染、412×916 与字体缩放、IME/键盘 insets、HyperOS 后台行为均未验证。
 - **未端到端联调**：未与真实插件端在真实 DSH 运行时完成局域网配对/收发/重连；真实 Android Keystore/Room 行为、IPv6、多设备并发、弱网/进程被杀恢复、长会话性能均未验证。
 - **首版不做**：中继/外网、iOS、语音输入、附件/图片上传、通知推送、QR 扫码、新建/删除会话、多用户、应用商店上架、手工 host/port 输入、应用锁/生物识别。

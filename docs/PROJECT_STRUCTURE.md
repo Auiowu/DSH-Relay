@@ -18,7 +18,8 @@ DSH Relay/                         # 仓库根（GitHub：Auiowu/DSH-Relay）
 ├── .gitignore                     # 忽略 build/、.gradle/、local.properties、IDE、缓存、APK/AAB 与密钥文件
 ├── .github/
 │   └── workflows/
-│       └── android.yml            # Android CI：单测、lint、assembleDebug、上传 debug APK artifact
+│       ├── android.yml            # Android CI：单测、lint、assembleDebug、上传 debug APK artifact
+│       └── release.yml            # Release Android：手动只构建 artifact；v* tag 时创建草稿 GitHub pre-release（未实测）
 ├── gradle/
 │   ├── libs.versions.toml         # 版本目录：AGP、Kotlin、KSP、Compose BOM、Room、OkHttp 等
 │   └── wrapper/
@@ -163,7 +164,7 @@ core/data/
 ## 生成物与不提交内容
 
 - 不跟踪：`build/`、`**/build/`、`.gradle/`、`local.properties`、`.idea/`、`*.iml`、`.kotlin/`、`.cxx/`、`captures/`、`*.apk`、`*.aab`、`*.ap_`、`*.dex`、`.DS_Store`、`Thumbs.db`，以及 `.gitignore` 补充的签名/密钥文件（`keystore.properties`、`*.jks`、`*.keystore`、`*.p12`、`.env` 等）。
-- debug APK 由 `:app:assembleDebug` 产出在 `app/build/outputs/apk/debug/app-debug.apk`，并作为 Android CI 的 `dsh-relay-debug-apk` artifact 上传（保留 14 天），不提交仓库。
+- debug APK 由 `:app:assembleDebug` 产出在 `app/build/outputs/apk/debug/app-debug.apk`，并作为 Android CI 的 `dsh-relay-debug-apk` artifact 上传（保留 14 天），不提交仓库。Release Android 工作流同样上传该 artifact（重命名为 `dsh-relay-<tag 或 7 位 short sha>-debug.apk`），并在 `v*` tag push 时创建草稿 GitHub pre-release（仅 debug 构建，tag 路径未实测）。
 - 当前没有独立 `scripts/`、`assets/`、`ios/`、`DESIGN.md` 或其它未列出的目录；新增时需同步本文件。
 
 ## 相关位置

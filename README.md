@@ -45,6 +45,7 @@
 | `core/data/` | Android 库：`RelayRepository` 契约与默认实现、`PinnedTls`、`HttpRelayApi`、`RelayWsClient`、`SessionProjection`、Room 存储、`KeystoreTokenVault` |
 | `gradle/`、`gradlew`、`gradlew.bat` | Gradle wrapper 与版本目录（`gradle/libs.versions.toml`） |
 | `.github/workflows/android.yml` | Android CI：测试、lint、assembleDebug、上传 debug APK artifact |
+| `.github/workflows/release.yml` | Release Android：手动触发或 `v*` tag 触发；构建 debug APK artifact，`v*` tag 时创建草稿 GitHub pre-release |
 | `docs/` | 项目文档（决策、架构、产品、路线图、安全、测试、结构、上手、贡献） |
 
 完整逐项清单见 [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)。
@@ -83,9 +84,10 @@
 ./gradlew --no-daemon :core:protocol:test :core:data:testDebugUnitTest :app:testDebugUnitTest :core:data:lintDebug :app:lintDebug :core:data:assembleDebug :app:assembleDebug
 ```
 
-- debug APK 输出：`app/build/outputs/apk/debug/app-debug.apk`。这是 **debug 构建**，供开发与本机安装验证；未配置 release 签名，不用于分发。
+- debug APK 输出：`app/build/outputs/apk/debug/app-debug.apk`。这是 **debug 构建**，供开发与本机安装验证；未配置 release 签名，不用于正式分发。
 - CI（`.github/workflows/android.yml`）在 PR、`main` push 与手动触发时运行同一组任务，并上传 `dsh-relay-debug-apk` artifact（保留 14 天）；可在对应 Actions run 下载。
-- 当前没有正式发布包、商店上架或签名配置（D6 待定）。
+- **草稿发布工作流**（[`.github/workflows/release.yml`](.github/workflows/release.yml)，name `Release Android`）：触发 `push` tag `v*` 与 `workflow_dispatch`。build job 运行同一组测试/lint/`assembleDebug`，把 `app-debug.apk` 重命名为 `dsh-relay-<tag 或 7 位 short sha>-debug.apk` 并上传 artifact `dsh-relay-debug-apk`（保留 14 天）。仅当 `push` 的是 `v*` tag 时，release job 才用 `gh` 创建**草稿** GitHub pre-release（`--draft --prerelease --generate-notes`，标题 `DSH Relay <tag> (debug build)`，附 debug APK；同 tag 已存在 Release 则拒绝覆盖）。**手动 `workflow_dispatch` 或普通 push 只构建并上传 artifact，不创建 Release。**
+- **尚未配置签名密钥/正式签名**；D6 分发仍待定。**真实 `v*` tag 触发草稿 Release 的路径未实测**；已实测的冒烟仅为主分支手动触发（见 [`docs/TESTING.md`](docs/TESTING.md)）。
 - 完整测试证据、覆盖范围与未验证项见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 ## 本地运行与配对流程
@@ -123,7 +125,7 @@
 | CI（PR #3，UI） | success（run 53103449773） | Actions |
 | CI（`main` push，`7183911`） | success（run 53103921717） | Actions |
 
-CI 工作流：`.github/workflows/android.yml`（Android CI，`ubuntu-latest`，JDK 17，SDK platform 35 + build-tools 35.0.0）。
+CI 工作流：`.github/workflows/android.yml`（Android CI，`ubuntu-latest`，JDK 17，SDK platform 35 + build-tools 35.0.0）。发布侧只有 `.github/workflows/release.yml`（Release Android，草稿 pre-release，仅 debug 构建）；2027-01-01 冒烟：手动 `workflow_dispatch` run 53105867676 success、Draft pre-release 被跳过且未创建任何 Release；同日 `main` 的 Android CI run 53105790965 success。
 
 ## 未验证与已知限制
 
@@ -131,7 +133,7 @@ CI 工作流：`.github/workflows/android.yml`（Android CI，`ubuntu-latest`，
 - 未与真实插件端完成局域网端到端联调，也未在真实 DSH 运行时加载插件；网络层只由 `MockWebServer` 自签 TLS 与测试桩验证。
 - 真实 Android Keystore 与 Room 的真机行为、IPv6 局域网互通、多设备并发、弱网/进程被杀后恢复均未验证。
 - 未做性能压测：长会话帧率、内存、冷启动耗时没有实测数据。
-- 未做发布签名、release 构建验证、应用商店分发；许可证与分发渠道（D6）待定。
+- 未做发布签名、release 构建验证、应用商店分发；Release Android 的 `v*` tag 创建草稿 Release 路径未实测；许可证与分发渠道（D6）待定。
 - 未实现：中继/外网、iOS、语音输入、附件/图片上传、通知推送、QR 扫码、新建/删除会话、多用户、应用锁/生物识别、手工 host/port 输入。
 
 ## 文档导航
@@ -157,4 +159,4 @@ CI 工作流：`.github/workflows/android.yml`（Android CI，`ubuntu-latest`，
 
 ## 许可证与分发
 
-许可证尚未选择，分发渠道尚未确定（D6 待定）。在许可证确定前，默认保留所有权利，不视为开源许可；首版不提供正式安装包分发，CI 仅产出 debug APK 工件。
+许可证尚未选择，分发渠道尚未确定（D6 待定）。在许可证确定前，默认保留所有权利，不视为开源许可；首版不提供正式签名安装包分发，CI 仅产出 debug APK 工件；Release Android 工作流在 `v*` tag push 时创建草稿 pre-release（仅 debug 构建），但该 tag 路径尚未实测。

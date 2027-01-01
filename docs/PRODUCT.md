@@ -96,7 +96,7 @@
 
 仍待定：
 
-- 许可证与分发方式（D6）：是否发布、通过何种渠道、如何签名；当前 CI 仅产出 debug APK artifact。
+- 许可证与分发方式（D6）：是否发布、通过何种渠道、如何签名；当前无正式签名/分发，Android CI 产出 debug APK artifact，Release Android 可在 `v*` tag push 时创建草稿 pre-release（仅 debug，tag 路径未实测）。
 - 通知与后台行为（A-107）：是否推送、通知内容、HyperOS 后台保活边界。
 - 后续是否加入语音、附件、QR 扫码、新建/删除会话、多设备切换、应用锁/生物识别、中继/外网。
 - 多台电脑/多个设备配对的交互与切换方式。

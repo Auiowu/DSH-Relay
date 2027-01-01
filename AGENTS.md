@@ -26,7 +26,7 @@
 - **没有实际运行和验证过的内容，不写成“已实现”“可用”“已验证”。** 代码合入可写“已实现（合入 `main`；自动化测试覆盖）”，并同时标明真机、端到端等未验证项。状态词统一使用：`已确认`、`待定`、`提案`、`进行中`、`已完成`、`已验证`、`草案`、`计划`；决策用 `已接受` / `待定` / `已废弃` / `被替代`；安全要求用 `计划` / `进行中` / `已验证`。
 - **代码、测试与 CI 结果以本仓库 PR、GitHub Actions 与 `main` 上代码为准。** 文档不编造测试结果、提交哈希或 PR 号；未验证项必须明确标出。
 - **路径隐私（硬性要求）。** 提交信息、PR 描述与文档中不得出现本机绝对路径、用户名、本机 worktree 或工具路径；一律使用仓库相对路径、GitHub 链接或占位符（`<repo>`、`<worktree>`、`<android-env>`）。
-- **许可证与分发渠道（D6）仍待定**，不得写成已定，也不得替用户决定；仓库当前没有正式签名、发布包或分发渠道，CI 仅产出 debug APK artifact。
+- **许可证与分发渠道（D6）仍待定**，不得写成已定，也不得替用户决定；仓库当前没有正式签名、正式发布包或分发渠道。CI（Android CI）产出 debug APK artifact；`Release Android` 工作流在 `v*` tag push 时创建草稿 GitHub pre-release（仅 debug 构建，tag 路径未实测），手动触发只产出 artifact。
 
 ## 首版工程事实（Android）
 
@@ -39,7 +39,7 @@
   ./gradlew --no-daemon :core:protocol:test :core:data:testDebugUnitTest :app:testDebugUnitTest :core:data:lintDebug :app:lintDebug :core:data:assembleDebug :app:assembleDebug
   ```
 
-  `assembleDebug` 产出 `app/build/outputs/apk/debug/app-debug.apk`；APK 只作为 CI Actions 工件，不提交仓库。当前没有 release 签名配置与发布流程（D6 待定）。
+  `assembleDebug` 产出 `app/build/outputs/apk/debug/app-debug.apk`；APK 只作为 CI Actions 工件，不提交仓库。当前没有 release 签名配置；发布侧只有 `Release Android` 草稿工作流（`.github/workflows/release.yml`，仅 debug 构建）：`v*` tag push 或手动 `workflow_dispatch` 触发，手动触发只构建并上传 artifact，`v*` tag 才创建草稿 GitHub pre-release；真实 tag 路径未实测；D6 分发仍待定。
 
 ## 并行开发与 PR 流程（2027-01-01 起）
 
@@ -48,6 +48,7 @@
 - **PR 到 `main`。** 模块完成并自测后，推送模块分支到 `Auiowu/DSH-Relay` 并向 `main` 提 PR；PR 描述写清目标、改动文件、验证命令与结果、未验证项及 `Timeline: tree=<id>; tasks=<ids>`，不写本机路径。
 - **独立评审与 CI 门禁。** 每个 PR 必须由独立于作者的评审子代理审查（改动范围、规则符合性、路径隐私、测试与 CI 证据），并且 Android CI（`strict`）通过后才能合并；作者不得自行合并。评审不通过时按“返工先定位归属”回派原负责子代理。
 - **CI 门禁内容**（`.github/workflows/android.yml`，触发 `pull_request` 到 `main`、`push` 到 `main`、`workflow_dispatch`）：执行 `:core:protocol:test`、`:core:data:testDebugUnitTest`、`:app:testDebugUnitTest`、`:core:data:lintDebug`、`:app:lintDebug`、`:core:data:assembleDebug`、`:app:assembleDebug`，并上传 `dsh-relay-debug-apk` artifact（保留 14 天）。
+- **草稿发布工作流**（`.github/workflows/release.yml`，name `Release Android`，触发 `push` tag `v*` 与 `workflow_dispatch`）：build job 运行同一组单测/lint/assembleDebug，将 `app-debug.apk` 重命名为 `dsh-relay-<tag 或 7 位 short sha>-debug.apk` 并上传 artifact `dsh-relay-debug-apk`（保留 14 天）；`release` job 仅在 `push` 且 `ref_type == tag`、`refs/tags/v*` 时运行，用 `gh` 创建**草稿** pre-release（`--draft --prerelease --generate-notes`，同 tag 已存在 Release 则拒绝覆盖）。手动触发或普通 push 不创建 Release。未配置签名密钥/正式签名；真实 `v*` tag 路径未实测（2027-01-01 仅冒烟了手动触发）。
 - **保护 `main`。** 不直接推送 `main`，不 force push 共享分支，不绕过失败的 hook 或必需检查。CI 产出的 APK 等构建产物作为 Actions 工件，不提交进仓库；是否/如何分发按 D6（待定）。
 - **只暂存本次改动的文件**，禁止 `git add -A`；不提交构建产物、缓存、IDE 配置、密钥或本地绝对路径。
 
