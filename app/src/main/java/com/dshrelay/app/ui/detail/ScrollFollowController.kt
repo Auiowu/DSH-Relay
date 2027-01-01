@@ -20,17 +20,23 @@ fun newestTimelineSignature(items: List<TimelineItem>): String {
     }
 }
 
+/** At-bottom check for the reverse-layout timeline: newest item (index 0) at offset 0 with tolerance. */
+fun isListAtBottom(firstVisibleItemIndex: Int, firstVisibleItemScrollOffset: Int, tolerancePx: Int = 2): Boolean =
+    firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset <= tolerancePx
+
 /**
  * Pure decision logic for "follow the newest message" in the reverse-layout timeline.
  *
+ * Pinning uses [androidx.compose.foundation.lazy.LazyListState.requestScrollToItem], which does not start
+ * a scroll session, so any scroll observed by the controller is user-driven.
+ *
  * - Following starts enabled: the first loaded page and every appended/streamed item pin to the bottom.
- * - Only user-influenced scrolls change following. A user drag is reported explicitly via
- *   [onUserDragStart]/[onUserDragStop]; programmatic scrolls (our own pin, the keyboard jump) never
- *   change following.
- * - A scroll that stops outside a programmatic window is calibrated from the actual position, so a
- *   user gesture that starts inside a programmatic window is still honoured.
- * - While a user gesture or a user scroll is pending, [onNewestChanged] never asks to pin.
- * - Tapping send is explicit intent and always re-enables following.
+ * - A user drag stops following immediately ([onUserDragStart]) and keeps it off while the finger is down
+ *   and while the fling settles, independent of any transient at-bottom reading.
+ * - Following is re-enabled only by a user-influenced scroll that has fully stopped at a stable bottom
+ *   ([onScrollStopped]); programmatic pins never go through these callbacks and never change the state.
+ * - While a user gesture or pending user scroll exists, [onNewestChanged] never asks to pin.
+ * - Tapping send (or opening the keyboard) is explicit intent and re-enables following.
  */
 class ScrollFollowController(initialFollowing: Boolean = true) {
 
@@ -38,28 +44,29 @@ class ScrollFollowController(initialFollowing: Boolean = true) {
         private set
 
     private var lastSignature: String = ""
-    private var programmaticScrolls: Int = 0
     private var dragActive: Boolean = false
     private var userScrollPending: Boolean = false
+    private var userScrollInFlight: Boolean = false
 
-    val isProgrammaticScroll: Boolean get() = programmaticScrolls > 0
     val isUserGestureActive: Boolean get() = dragActive
 
-    /** True when a pin may run right now: following and no user gesture / user scroll in flight. */
+    /** True only when a pin may run: following and no user gesture / unsettled user scroll. */
     fun shouldPerformPin(): Boolean = following && !dragActive && !userScrollPending
 
     /** Report the newest-item signature; returns true when the caller should pin to the newest item. */
     fun onNewestChanged(signature: String): Boolean {
         if (signature == lastSignature) return false
         lastSignature = signature
-        // While the user is touching/scrolling the list, never yank it back to the bottom.
+        // While the user is touching/scrolling (or a fling is settling) never pull the list back.
         return signature.isNotEmpty() && shouldPerformPin()
     }
 
-    /** A real user drag started (from interactionSource DragInteraction.Start). */
+    /** A real user drag started (interactionSource DragInteraction.Start). Stop following right away. */
     fun onUserDragStart() {
         dragActive = true
+        userScrollInFlight = true
         userScrollPending = true
+        following = false
     }
 
     /** The user's finger lifted; a fling may still be settling (see [onScrollStopped]). */
@@ -67,36 +74,33 @@ class ScrollFollowController(initialFollowing: Boolean = true) {
         dragActive = false
     }
 
-    /** The list started scrolling. */
+    /** The list started scrolling; in this design every observed scroll is user-driven. */
     fun onScrollStarted() {
-        if (!isProgrammaticScroll || dragActive) userScrollPending = true
+        userScrollInFlight = true
+        userScrollPending = true
+        following = false
     }
 
     /**
-     * The list stopped scrolling. A pure programmatic scroll (not accompanied by a user gesture or
-     * pending user scroll) leaves [following] untouched; anything else settles from the real position.
+     * The list fully stopped scrolling (callers must only report this once scrolling is idle and the
+     * layout is stable). Only user-influenced scrolls settle here; a stop without a user scroll is ignored
+     * so nothing can accidentally turn following back on.
      */
-    fun onScrollStopped(atBottom: Boolean, programmatic: Boolean = isProgrammaticScroll) {
+    fun onScrollStopped(atBottom: Boolean) {
         if (dragActive) {
             userScrollPending = true
             return
         }
-        if (programmatic && !userScrollPending) return
+        if (!userScrollInFlight && !userScrollPending) return
         userScrollPending = false
+        userScrollInFlight = false
         following = atBottom
     }
 
-    fun beginProgrammaticScroll() {
-        programmaticScrolls += 1
-    }
-
-    fun endProgrammaticScroll() {
-        programmaticScrolls = (programmaticScrolls - 1).coerceAtLeast(0)
-    }
-
-    /** Explicit user intent (tapping send): always follow the newest item again. */
+    /** Explicit user intent (tapping send or opening the keyboard): always follow the newest item again. */
     fun requestFollowBottom() {
         following = true
         userScrollPending = false
+        userScrollInFlight = false
     }
 }
