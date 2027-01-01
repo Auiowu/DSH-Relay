@@ -25,3 +25,11 @@ captures/
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Signing / secrets (never commit)
+keystore.properties
+*.jks
+*.keystore
+*.p12
+.env
+.env.*

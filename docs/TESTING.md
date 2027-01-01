@@ -1,71 +1,103 @@
 # 测试与验证 — 手机端
 
-> 更新日期：2026-12-31  
-> 当前状态：**尚未开始**。没有 APP 代码、没有选定框架、没有测试或构建命令。
+> 更新日期：2027-01-01  
+> 当前状态：首版 Android 已实现；自动化测试、lint 与 debug 构建在 Android CI 通过。真机、真实局域网端到端与性能尚未验证。
 
-## 1. 当前可执行的验证
+## 1. 环境要求
 
-当前只有文档，没有测试命令。文档改动可以做的检查：
+- JDK 17、Android SDK platform 35、build-tools 35.0.0；Gradle 使用仓库 wrapper（8.11.1，带分发 SHA-256 校验）。
+- 本地 SDK 路径写入 `local.properties`（已在 `.gitignore`，不提交）；CI 在 `ubuntu-latest` 上通过 `sdkmanager` 安装 platform 35 与 build-tools 35.0.0。
+- 在仓库根目录执行命令；Windows 将 `./gradlew` 换成 `gradlew.bat`。
 
-- 核对相对链接目标文件存在、Markdown 结构正常。
-- 核对文中的版本、测试结果、命令都有真实依据；待定项没有被写成已定。
+## 2. 构建、测试与 lint 命令
 
-平台与框架确定后，把真实可用的环境要求与命令写进本文件、README 与 CONTRIBUTING。
+```bash
+# 完整门禁：三模块单元测试 + 两模块 lint + assembleDebug
+./gradlew --no-daemon --stacktrace \
+  :core:protocol:test \
+  :core:data:testDebugUnitTest \
+  :app:testDebugUnitTest \
+  :core:data:lintDebug \
+  :app:lintDebug \
+  :core:data:assembleDebug \
+  :app:assembleDebug
+```
 
-## 2. 测试层级（实现后）
+也可以按模块运行：
 
-| 层级 | 验证什么 | 备注 |
+```bash
+./gradlew --no-daemon :core:protocol:test
+./gradlew --no-daemon :core:data:testDebugUnitTest :core:data:lintDebug :core:data:assembleDebug
+./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+- debug APK 输出：`app/build/outputs/apk/debug/app-debug.apk`（不提交仓库）。
+- 当前未配置 release 签名、未验证 release 构建；`app/build.gradle.kts` 的 release 未启用 minify。
+
+## 3. 测试结果（2027-01-01，`main` = `7183911`）
+
+| 模块 / 任务 | 结果 | 说明 |
 | --- | --- | --- |
-| 单元测试 | 协议编解码、状态转换、校验、脱敏、缓存清理 | 随框架选测试工具 |
-| 组件 / UI 测试 | 配对引导、会话列表与详情、错误与空状态、发送与取消交互 | 模拟网络与凭据状态 |
-| 集成测试 | App 连接层与本地桩服务或真实插件：握手、认证、事件流、重连、版本不兼容 | 不接触真实用户凭据 |
-| 端到端测试 | 在目标平台真机或模拟器上连接测试 DSH + 插件完成核心流程 | 与插件仓库的联调清单对齐 |
-| 安全负向测试 | 凭据失效、注销、未认证、错误证书/不支持版本、深链畸形参数、日志脱敏 | 对应 [`SECURITY.md`](SECURITY.md) 的 M-01 到 M-12 |
-| 手工探索测试 | 键盘/手势、字体缩放、屏幕阅读器基础路径、旋转与大屏适配、弱网 | 记录设备、系统版本与实际观察 |
+| `:core:protocol:test` | 47 项通过 | 5 个测试文件（PairingUri、指纹、SettingsPatch、协议版本、vendor fixtures） |
+| `:core:data:testDebugUnitTest` | 65 项通过 | 7 个文件（HttpRelayApi、PinnedTls、WsClient、SessionProjection、RepositoryFlow 等），使用 MockWebServer/自签 TLS/内存桩；不含 Android Keystore/Room 真机测试 |
+| `:app:testDebugUnitTest` | 51 项通过 | 6 个文件：`AppViewModelTest` 7、`PairingViewModelTest` 9、`HomeViewModelTest` 4、`SessionDetailViewModelTest` 18、`PureLogicTest` 13、`TestSupport`（桩） |
+| 合计 | **163 项通过** | 47 + 65 + 51 |
+| `:core:data:lintDebug` | 0 errors；3 warnings | 告警与有意同步的提交/常量及自定义 trust manager 相关，属已知；具体以 CI 日志为准 |
+| `:app:lintDebug` | 0 errors；1 warning（`ObsoleteSdkInt`） | 提示 `mipmap-anydpi-v26` 可合并；保留标准自适应图标目录 |
+| `:core:data:assembleDebug`、`:app:assembleDebug` | 成功 | CI 上传 `dsh-relay-debug-apk` artifact（保留 14 天） |
 
-## 3. Phase 2 技术尖刺验证清单（尚未开始）
+### CI 运行记录
 
-- [ ] 在选定技术栈与目标平台初始化最小工程，成功在模拟器或真机运行，记录工具链版本。
-- [ ] 成功产出并安装 release 构建（签名材料不进入仓库）。
-- [ ] 系统安全存储可以写入、读取、删除凭据；日志中无明文。
-- [ ] 如 D4 采用扫码或深链：验证权限申请、成功、拒绝/异常路径。
-- [ ] 按 D1 与插件尖刺或受控桩服务完成最小连接、认证失败拒绝、断线重连。
-- [ ] APP 切后台再回前台、切换网络后，连接状态能正确恢复或提示重连。
+工作流：`.github/workflows/android.yml`（Android CI），触发 `pull_request`（到 `main`）、`push`（到 `main`）、`workflow_dispatch`；JDK 17（Temurin），安装 Android SDK platform 35、build-tools 35.0.0、platform-tools，校验 Gradle wrapper，运行第 2 节命令并上传 debug APK。
 
-**退出条件**：上述路径有真实运行结果；失败或限制写清楚并反馈到方案决策。
+| 事件 | 分支 / PR | headSha | 结果 | run |
+| --- | --- | --- | --- | --- |
+| pull_request | #2 `feat/android-core` | `4a1dd7a` | success | [53102368987](https://github.com/Auiowu/DSH-Relay/actions/runs/53102368987) |
+| pull_request | #3 `feat/android-ui` | `bfd3968` | success | [53103449773](https://github.com/Auiowu/DSH-Relay/actions/runs/53103449773) |
+| push | `main` | `7183911` | success | [53103921717](https://github.com/Auiowu/DSH-Relay/actions/runs/53103921717) |
 
-## 4. MVP 验收清单（D1–D4 确认后细化）
+合入记录：PR #1（`dccaa36`，工程地基与 CI）、PR #2（`19ba8bd`，协议与数据核心）、PR #3（`7183911`，Compose 界面与交互）。
 
-- [ ] 首次配对：在目标设备上完成 D4 确认的配对流程；未获电脑端确认时失败。
-- [ ] 冷启动已配对设备可直接进入连接流程；设备凭据来自系统安全存储而非明文。
-- [ ] 连接状态正确区分连接中、已连接、重连中、离线、凭据失效，不出现无限转圈。
-- [ ] D2 确认的核心流程全部可用：会话列表、会话详情/实时输出、发送与取消（以最终范围为准）。
-- [ ] 断网、切后台、杀进程重开、电脑离线后恢复：状态真实、不重复发送用户消息、不丢草稿（按产品决定）。
-- [ ] 注销设备或凭据失效后，敏感缓存清除、旧入口无法继续访问、提示重新配对。
-- [ ] 深链/扫码异常参数被拒绝且不崩溃；错误提示不泄露内部细节或令牌。
-- [ ] 通知与最近任务预览不泄露敏感内容（若包含通知与后台能力）。
-- [ ] 权限被拒绝时（相机、通知等）有可理解提示与降级路径。
-- [ ] 在声明的设备与系统矩阵上完成构建、安装与核心流程；记录未测设备。
+## 4. 覆盖范围
 
-## 5. 设备与环境矩阵（待填写）
+| 范围 | 覆盖内容 | 测试位置 |
+| --- | --- | --- |
+| 协议解析与契约 | `PairingUri` 合法/非法主机、端口、指纹、配对码、重复参数、编码、错误不回显配对码；证书指纹 SHA-256、十六进制解析、常量时间比较；`SettingsPatch` 缺失 vs 显式 null、空补丁拒绝；协议版本；vendor fixtures（28 valid、5 invalid）反序列化与未知字段/未知枚举容忍；客户端/服务端帧编码 | `core/protocol/src/test/kotlin/com/dshrelay/protocol/` |
+| REST | 协议头与 Bearer 头、缺失令牌不发请求、路径/查询参数编码、pair 请求体、错误码与 HTTP 回退、非 JSON/空响应、发送/取消/设置/配对解除 | `core/data/src/test/.../HttpRelayApiTest.kt` |
+| TLS pin | 匹配指纹接受、不同指纹拒绝、指纹替代系统主机名校验、trust manager 只校验叶证书、自签证书指纹派生、WS URL（IPv6 加括号、不含令牌） | `core/data/src/test/.../PinnedTlsTest.kt` |
+| WebSocket | hello 首帧、20 s ping / 10 s pong、关闭码到重连/清凭据/升级/刷新的映射、HTTP 升级失败、退避与抖动、非预期帧 | `core/data/src/test/.../WsClientTest.kt` |
+| 事件投影 | 快照连续应用、空快照、重复/缺口、未知事件消费 seq、未知角色/状态、delta 累积与最终消息覆盖、失败/取消状态、乐观消息替换与关联、草稿保留、工具 upsert、快照重置、历史前插 | `core/data/src/test/.../SessionProjectionTest.kt` |
+| 仓库流程 | 配对成功/校验失败/坏协议或坏令牌、持久化与连接、恢复、刷新分页去重、快照订阅与 delta、缺口 resync 后重新订阅、`loadOlder`、发送乐观+幂等、失败重试复用 `clientMessageId`、取消与设置成功/不支持、`revokeAndForget` 在 unpair 失败时仍清理、WS 撤销与升级处理、`close` | `core/data/src/test/.../RepositoryFlowTest.kt` |
+| App ViewModel 与纯逻辑 | 启动/恢复/重试/撤销提示、配对错误映射、主页刷新/状态、详情发送/停止/设置/加载更早/错误提示、连接 UI/时间/设备名/Markdown-lite 等纯逻辑 | `app/src/test/java/com/dshrelay/app/` |
 
-| 维度 | 待确认范围 |
-| --- | --- |
-| 目标平台与最低系统版本 | 按 D3 决定 |
-| 测试设备 | 至少一款目标真机 + 模拟器；记录型号、系统版本、屏幕尺寸 |
-| 网络条件 | 局域网 Wi-Fi、弱网、断网、网络切换；若 D1 含中继则覆盖外网 |
-| 插件端环境 | 与插件仓库验证的 DSH 版本和操作系统对应 |
-| 构建类型 | debug 与 release 都需验证；发布验收以 release 为准 |
+未覆盖（必须诚实保留）：Compose 实际渲染与截图、真机输入法/滚动/fling、Android Keystore 真机行为、Room 真机迁移/并发、真实插件服务端契约联调、真实 TLS 证书链与轮换、局域网/弱网/断网、IPv6、多设备并发、后台/进程回收、性能与内存。
 
-开发机上的模拟器通过只能作为开发证据，不能自动等同于目标真机全部通过。
+## 5. 尚未验证（截至 2027-01-01）
 
-## 6. 证据要求
+- 未在红米 K70 至尊版 / HyperOS 真机或任何模拟器上安装运行与截图：Compose 实际渲染/视觉验收、412×916 与字体缩放、IME/键盘 insets、深色主题实际效果均未验证。
+- HyperOS 后台/前台切换、系统回收后恢复、锁屏与最近任务行为未验证；首版未做通知推送。
+- 未与真实插件端在真实 DSH 运行时完成端到端联调：配对、会话、实时事件、发送、停止、设置、重连、撤销。当前网络测试均为 `MockWebServer` 自签 TLS + 内存桩。
+- 真实 Android Keystore 写入/读取/清除、密钥失效处理、Room 真机读写/WAL 行为未验证。
+- IPv6 局域网互联、多设备并发、弱网/断网/网络切换、进程被杀恢复未验证。
+- 性能压测未做：长会话帧率、内存占用、冷启动耗时无实测数据。
+- release 构建、签名、安装升级、混淆/裁剪未验证；未发布。
 
-- 记录：日期、设备/模拟器型号与系统版本、框架与工具链版本、执行的命令或步骤、实际结果、与预期的差异。
-- UI 变化附目标设备或模拟器的实际截图（脱敏后），并注明是模拟器还是真机。
-- 测试失败就写失败与复现方式；修复后重跑并保留新结果。
-- 不在证据中粘贴真实令牌、配对码或私有会话原文。
+## 6. 设备与环境矩阵（待填写）
 
-## 7. 未验证状态
+| 维度 | 计划覆盖 | 当前状态 |
+| --- | --- | --- |
+| 目标平台与系统版本 | Android，minSdk 26 / targetSdk 35；优先红米 K70 至尊版 / HyperOS | 未在真机/模拟器验证 |
+| 测试设备 | 至少一款目标真机（记录型号、系统版本、屏幕尺寸） | 待测 |
+| 网络条件 | 同一局域网 Wi-Fi、弱网、断网、网络切换；IPv6 | 待测 |
+| 插件端环境 | 与插件仓库验证的 DSH 版本与操作系统对应，手机与电脑同一局域网 | 待联调 |
+| 构建类型 | debug（当前 CI 产物）与 release（待配置签名后验证） | 仅 debug 经 CI 构建 |
 
-截至 2026-12-31：技术尖刺、自动化测试、真机运行、端到端联调、安全验证全部 **未开始**。任何文档不得写成已通过。
+开发机或模拟器通过只能作为开发证据，不能自动等同于目标真机全部通过。
+
+## 7. 证据要求
+
+- 记录：日期、设备/模拟器型号与系统版本、工具链版本、执行的命令或步骤、实际结果、与预期的差异。
+- UI 变化附目标设备或模拟器的实际截图（脱敏），并注明模拟器还是真机；设计稿不能冒充运行结果。
+- 测试失败写失败与复现方式；修复后重跑并保留新结果。
+- 不在证据中粘贴真实令牌、配对码、私有会话原文或本机绝对路径。
+- 文档改动可做的检查：仓库内相对链接与锚点可解析、文中版本/测试数量/CI run 与代码及 Actions 一致、未验证项未被写成已验证。

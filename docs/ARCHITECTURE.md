@@ -1,85 +1,143 @@
 # 架构说明 — 手机端
 
-> 状态：**方案未定**。目标平台、技术框架、连接模型和页面结构都没有确定；本文只整理边界、候选与待决问题。  
-> 更新日期：2026-12-31
+> 状态：**首版 Android 已实现**（合入 `main`，以代码、PR 与 Android CI 为准）；真机与真实局域网端到端尚未验证。  
+> 更新日期：2027-01-01
 
 ## 1. 系统位置
 
 ```text
-手机（DSH Relay APP）
-        ⇅  连接通道：直连 / 中继 / 混合（D1 待定）
+手机（DSH Relay Android APP · Kotlin + Jetpack Compose）
+  :app（Compose UI / ViewModel / 主题 / 资源）
+    └─ :core:data（RelayRepository、TLS pin、REST / WS、SessionProjection、Room、Keystore 令牌）
+         └─ :core:protocol（协议 DTO、PairingUri、证书指纹、SettingsPatch、协议常量）
+                │
+                │ 同一局域网：HTTPS REST + WSS 事件流（同端口，默认 48765）
+                │ 自签 TLS + 配对 URI 证书指纹 pin；Bearer 设备令牌 + X-DSH-Relay-Protocol: 1
+                ▼
 远程电脑
-  └─ DSH 插件 dsh-plugin-relay
+  └─ DSH 插件 dsh-plugin-relay（协议服务端，协议权威：protocol/）
        └─ DeepSeek Harness
 ```
 
-- 手机端只与插件按约定协议通信（具体通道由 D1 决定），不直接调用 DSH 的内部接口。
-- 手机端的职责：配对引导、安全保存设备凭据、连接与重连管理、状态呈现、发起用户操作、展示结果和错误。
+- 首版只做**局域网直连**，不实现中继/外网；协议与客户端接口为未来扩展预留，但当前不依赖任何中继。
+- 手机端只与插件按协议 v1 通信，不直接调用 DSH 的内部接口；不包含插件端或中继服务端代码。
+- 插件仓库 `protocol/` 目录是协议唯一权威（v1 + P1–P10 澄清）；本仓库只实现并 vendor fixtures/schema 做契约测试（[`../core/protocol/PROTOCOL_VENDOR.md`](../core/protocol/PROTOCOL_VENDOR.md)）。
 
-## 2. 平台与框架候选（全部待定，对应 D3）
+## 2. 模块职责
 
-| 候选 | 可能的好处 | 代价或需要确认的点 |
+| 模块 | 类型 | 职责 | 关键位置 |
+| --- | --- | --- | --- |
+| `:app` | Android application（`com.dshrelay.app`） | 单 Activity + Compose；配对页、三 Tab 主界面、会话详情、输入增强、主题 token、ViewModel；`RelayApplication` 创建并持有 `DefaultRelayRepository` | `app/src/main/java/com/dshrelay/app/**`、`app/src/main/res/**` |
+| `:core:data` | Android library | `RelayRepository` 契约与 `DefaultRelayRepository`；`PinnedTls`、`HttpRelayApi`、`RelayWsClient`、`SessionProjection`、Room 存储、`KeystoreTokenVault`；状态流与动作实现 | `core/data/src/main/kotlin/com/dshrelay/core/data/**` |
+| `:core:protocol` | Kotlin/JVM | 协议 DTO 与帧、`ProtocolConstants`、`PairingUri` 严格解析、`CertificateFingerprint`（SHA-256 + 常量时间比较）、`SettingsPatch`（区分字段缺失与显式 `null`）、`RelayJson`；测试资源为 vendor 契约快照 | `core/protocol/src/main/kotlin/com/dshrelay/protocol/**` |
+
+依赖方向固定为 `:app → :core:data → :core:protocol`。UI 只依赖 `:core:data` 的公开契约（`RelayRepository`、`ConnectionState`、`Session`、`Workspace`、`RelayOptions`、`TimelineItem`、`SessionDetail`、`PairOutcome`、`SendOutcome`、`ActionResult`）。
+
+## 3. 启动、配对与数据流
+
+### 3.1 启动
+
+`RelayApplication` 创建 `DefaultRelayRepository(applicationContext)`；`AppViewModel` 启动时调用 `restoreAndConnect()`：读取 Room 中保存的配对信息与 Keystore 中的令牌，存在则建立 TLS pin 的 REST/WS 客户端并连接，不存在则进入配对页。`RelayApp` 根据启动状态、配对信息与连接状态在启动页、配对页、三 Tab 主页和会话详情间切换。
+
+### 3.2 配对
+
+1. 用户在配对页粘贴 `dshrelay://pair?...` 并输入设备名（默认 `Build.MODEL`，空则 `Android`）。
+2. `PairingUri.parse` 严格校验主机（IPv4/IPv6 字面量）、端口、64 位十六进制指纹、配对码长度与字符集、重复参数、百分号编码等；错误信息不回显配对码。
+3. 用 URI 中的指纹创建 `PinnedTls` OkHttpClient，调用 `POST /v1/pair`（携带 `X-DSH-Relay-Protocol: 1` 与配对请求体）。
+4. 成功后检查响应协议版本与令牌格式，令牌写入 `KeystoreTokenVault`，配对元数据写入 Room `paired_server`，随即建立 WSS 连接并刷新会话/工作区/options。
+5. 失败按错误码映射为中文提示（格式、指纹/证书、版本、网络、配对码等）；解析或配对失败不崩溃。
+
+### 3.3 连接、REST 与 WebSocket
+
+- **REST**（`HttpRelayApi`，OkHttp）：`GET /v1/info`、`POST /v1/pair`、`GET /v1/me`、`POST /v1/unpair`、`GET /v1/options`、`GET /v1/workspaces`、`GET /v1/sessions`（`limit`/`cursor` 分页）、`GET /v1/sessions/{id}/snapshot`、`GET /v1/sessions/{id}/events`（`beforeSeq`/`afterSeq`/`limit`）、`POST /v1/sessions/{id}/messages`、`POST /v1/sessions/{id}/cancel`、`GET|PATCH /v1/sessions/{id}/settings`。所有请求带 `X-DSH-Relay-Protocol: 1`；受保护接口带 `Authorization: Bearer <token>`；令牌不放 URL。生产超时：connect 10 s、read/write 15 s、call 30 s。
+- **WebSocket**（`RelayWsClient` + `OkHttpWsEngine`）：`wss://<host>:<port>/v1/ws`（IPv6 主机加方括号），使用与 REST 相同的 pin 客户端；握手请求带 `Authorization` 与协议头。连接后首帧为 `hello`；应用层心跳 20 s `ping`，10 s 未收到 `pong` 判定超时；服务端帧按顺序分发。
+- **关闭与失败语义**：`4401`/`4403` 清理凭据回配对页；`4426` 停止重连并提示升级；`4404` 刷新会话列表后重连；`1000/1001/1008/1009/1011/4408/4429`、HTTP 升级失败与网络错误按退避重连。退避从 1 s 起指数增长、上限 30 s，并加入最多 25% 抖动；网络恢复可触发立即重试。
+- **订阅与恢复**：进入会话时先取 `snapshot`、再 `subscribe`；`resync_required` 或发现 `seq` 缺口时先取快照、重建投影并按最新 `seq` 重新订阅；断线重连后自动重新订阅已观察会话；同一连接订阅数上限 16。
+
+### 3.4 事件投影与持久化
+
+- `SessionProjection` 是纯内存、无 I/O 的投影：只接受 `seq == lastAppliedSeq + 1`；`seq <= last` 视为重复丢弃；`seq > last + 1` 视为缺口并触发一次快照重同步。
+- 未知事件类型、未知字段、未知枚举值不崩溃；未知类型仍消费 `seq` 并推进 `lastAppliedSeq`，原始 JSON 保留在 `SessionEvent.raw`。
+- 增量（delta）帧不推进 `seq`；最终助手消息总是覆盖流式文本；快照会重置状态、重放连续事件并清理瞬态流式缓冲。
+- `DefaultRelayRepository` 维护乐观待发消息（`clientMessageId`），以幂等重试与 HTTP `accepted` / 持久事件关联；发送失败保留草稿供重试，不静默重复发送。
+- **Room**（`dsh_relay.db`，WAL，schema v1，`core/data/schemas/com.dshrelay.core.data.RelayDatabase/1.json`）表：`paired_server`、`sessions`、`workspaces`、`session_events`、`session_settings`。事件表主键 `(sessionId, seq)`；快照/事件以事务方式写入。
+- `DefaultRelayRepository` 还负责：启动恢复、刷新与分页去重、`loadOlder` 历史前插、模型/推理/团队设置 PATCH（乐观回填 + 失败回滚）、`not_supported` 能力降级、`revokeAndForget`（尽力 `unpair`，无论成功与否清理令牌、配对信息与缓存）、`close()` 释放资源并停止重连；通过 `ConnectivityManager` 监听网络变化以尽快重连。
+
+## 4. 安全设计（已实现部分）
+
+- **TLS pin**：`PinnedTls` 只信任叶证书 DER SHA-256 等于配对指纹的证书；`PinnedTrustManager` 不查询系统信任库、无回退；`PinHostnameVerifier` 以同一指纹校验替代系统主机名校验；`ConnectionSpec.MODERN_TLS`。
+- **凭据**：`KeystoreTokenVault` 用 Android Keystore 不可导出的 AES-256-GCM 密钥加密令牌，仅将 Base64 IV 与密文存入应用私有 SharedPreferences；密钥失效或数据损坏时清除并视为无令牌。
+- **明文与备份**：`usesCleartextTraffic=false`；`allowBackup=false`、`fullBackupContent=false`，`dataExtractionRules` 排除 cloud-backup 与 device-transfer 全部域。
+- **权限**：`:app` 仅 `INTERNET`；`:core:data` 仅 `ACCESS_NETWORK_STATE`；无相机、通知、生物识别等权限。
+- **错误与日志**：主代码不使用 `android.util.Log`/`println`；配对错误不回显配对码；错误信息映射为可操作提示。自动化测试证据与未验证项见 [`SECURITY.md`](SECURITY.md)。
+
+## 5. UI 与状态层
+
+- **主题**：`ui/theme/Tokens.kt` 定义浅/深两套设计 token（画布、卡片、文字、分隔线、选中态、危险色、字阶、圆角等）；`ThemePreference` 以 SharedPreferences 持久化“跟随系统/浅色/深色”，状态栏与导航栏图标随主题切换。
+- **配对页**：品牌引导、多行等宽 pairing URI 输入、“粘贴”按钮仅在点击时读取剪贴板、可编辑设备名、加载/禁用态与中文错误映射。
+- **三 Tab 主界面**（`HomeScreen`）：任务（已有会话列表、运行中指示、预览、工作区、相对时间、空/加载/错误重试、刷新）、项目（工作区列表与会话数、空态/刷新）、我的（服务器/设备/连接信息、主题三选、断开并忘记确认弹窗、关于）。
+- **会话详情**（`SessionDetailScreen` + `SessionDetailViewModel`）：顶栏、连接横幅（连接中/重连中/离线 + 重试）、`LazyColumn(reverseLayout = true)` 稳定 key、用户气泡/助手卡片/流式标记/失败与取消标签、基础 Markdown-lite、工具活动折叠卡、15 分钟/跨日时间分割、加载更早、仅当用户位于底部时跟随流式滚动、错误重试、运行中“停止”。
+- **输入增强**（`Composer`）：折叠 56 dp 胶囊 / 展开 132 dp 输入卡；最多 6 行内滚动；模型胶囊（仅名称 + chevron）、语音与加号入口（当前提示暂未开放）；模型/推理等级/团队协作三行选择器与弹层（团队含开关、并行上限步进器与说明卡）；模型/推理/团队全部来自服务端 `options` 与 `session settings`，不支持时置灰或提示。发送防重复；失败保留草稿并提示。
+- **状态管理**：ViewModel 通过 `RelayRepository` 的 `StateFlow`/`Flow` 观察连接、会话、详情；UI 不直接访问网络或数据库。
+- **注意**：Compose 实际渲染、键盘/IME insets、412×916 与字体缩放、HyperOS 后台行为均未在真机或模拟器验证；相关界面语义以代码与设计规范为准，不能视为视觉验收通过。
+
+## 6. 依赖与版本
+
+以 `gradle/libs.versions.toml` 与各模块 `build.gradle.kts` 为准：
+
+| 项 | 版本 / 说明 |
+| --- | --- |
+| Kotlin | 2.1.21（含 Compose compiler 插件、serialization 插件） |
+| AGP / Gradle | 8.9.2 / 8.11.1（wrapper 固定，带 SHA-256 校验） |
+| KSP | 2.1.21-2.0.1（Room 编译器） |
+| Compose BOM | 2025.05.01（Material3 等） |
+| compileSdk / targetSdk / minSdk | 35 / 35 / 26 |
+| JDK | 17 |
+| OkHttp | 4.12.0（运行时）；`mockwebserver`、`okhttp-tls` 仅测试 |
+| kotlinx.serialization | 1.8.1（JSON） |
+| kotlinx.coroutines | 1.10.2（`coroutines-test` 仅测试） |
+| Room | 2.7.1（runtime、ktx、compiler via KSP） |
+| lifecycle | 2.9.0（runtime/viewmodel 的 ktx、compose 变体） |
+| navigation-compose / activity-compose / core-ktx | 2.9.0 / 1.10.1 / 1.16.0 |
+| 测试框架 | JUnit 4.13.2 |
+
+未使用 Hilt/Koin/Retrofit/material-icons-extended。
+
+## 7. 安全边界与明确未做
+
+- App 只负责自身凭据保护、传输校验与按协议请求；**权限裁决点在插件/DSH**，隐藏 UI 入口不等于安全控制。
+- 未实现：中继/外网、证书轮换与多指纹、生物识别/应用锁、通知/后台保活、崩溃上报、截屏限制、二维码/深链外部唤起。
+- 真机 Keystore/Room 行为、证书错误/过期/轮换、真实局域网中间人场景、IPv6、多设备并发均未验证；见 [`SECURITY.md`](SECURITY.md) 与 [`TESTING.md`](TESTING.md)。
+
+## 8. 关键文件
+
+| 主题 | 文件 |
+| --- | --- |
+| 工程与版本 | [`../settings.gradle.kts`](../settings.gradle.kts)、[`../build.gradle.kts`](../build.gradle.kts)、[`../gradle/libs.versions.toml`](../gradle/libs.versions.toml) |
+| CI | [`../.github/workflows/android.yml`](../.github/workflows/android.yml) |
+| 协议常量与 DTO | [`../core/protocol/src/main/kotlin/com/dshrelay/protocol/`](../core/protocol/src/main/kotlin/com/dshrelay/protocol/)（`ProtocolConstants.kt`、`Models.kt`、`Frames.kt`、`SessionEvent.kt`、`PairingUri.kt`、`CertificateFingerprint.kt`、`SettingsPatch.kt`） |
+| 协议 vendor 说明 | [`../core/protocol/PROTOCOL_VENDOR.md`](../core/protocol/PROTOCOL_VENDOR.md) |
+| 仓库契约与模型 | [`../core/data/src/main/kotlin/com/dshrelay/core/data/RelayModels.kt`](../core/data/src/main/kotlin/com/dshrelay/core/data/RelayModels.kt) |
+| 默认仓库实现 | [`../core/data/src/main/kotlin/com/dshrelay/core/data/DefaultRelayRepository.kt`](../core/data/src/main/kotlin/com/dshrelay/core/data/DefaultRelayRepository.kt) |
+| TLS pin 与 WS 地址 | [`../core/data/src/main/kotlin/com/dshrelay/core/data/PinnedTls.kt`](../core/data/src/main/kotlin/com/dshrelay/core/data/PinnedTls.kt) |
+| REST | [`../core/data/src/main/kotlin/com/dshrelay/core/data/RelayApi.kt`](../core/data/src/main/kotlin/com/dshrelay/core/data/RelayApi.kt) |
+| WebSocket 监督器 | [`../core/data/src/main/kotlin/com/dshrelay/core/data/Ws.kt`](../core/data/src/main/kotlin/com/dshrelay/core/data/Ws.kt) |
+| 事件投影 | [`../core/data/src/main/kotlin/com/dshrelay/core/data/SessionProjection.kt`](../core/data/src/main/kotlin/com/dshrelay/core/data/SessionProjection.kt) |
+| Room 与存储 | [`../core/data/src/main/kotlin/com/dshrelay/core/data/RelayDatabase.kt`](../core/data/src/main/kotlin/com/dshrelay/core/data/RelayDatabase.kt)、[`../core/data/src/main/kotlin/com/dshrelay/core/data/RelayStore.kt`](../core/data/src/main/kotlin/com/dshrelay/core/data/RelayStore.kt) |
+| Keystore 令牌库 | [`../core/data/src/main/kotlin/com/dshrelay/core/data/TokenVault.kt`](../core/data/src/main/kotlin/com/dshrelay/core/data/TokenVault.kt) |
+| 应用入口与导航 | [`../app/src/main/java/com/dshrelay/app/RelayApplication.kt`](../app/src/main/java/com/dshrelay/app/RelayApplication.kt)、[`../app/src/main/java/com/dshrelay/app/MainActivity.kt`](../app/src/main/java/com/dshrelay/app/MainActivity.kt)、[`../app/src/main/java/com/dshrelay/app/ui/RelayApp.kt`](../app/src/main/java/com/dshrelay/app/ui/RelayApp.kt) |
+| 配对 / 主页 / 详情 | [`../app/src/main/java/com/dshrelay/app/ui/pairing/`](../app/src/main/java/com/dshrelay/app/ui/pairing/)、[`../app/src/main/java/com/dshrelay/app/ui/home/`](../app/src/main/java/com/dshrelay/app/ui/home/)、[`../app/src/main/java/com/dshrelay/app/ui/detail/`](../app/src/main/java/com/dshrelay/app/ui/detail/) |
+| 主题与组件 | [`../app/src/main/java/com/dshrelay/app/ui/theme/`](../app/src/main/java/com/dshrelay/app/ui/theme/)、[`../app/src/main/java/com/dshrelay/app/ui/components/`](../app/src/main/java/com/dshrelay/app/ui/components/) |
+| Manifest 与备份规则 | [`../app/src/main/AndroidManifest.xml`](../app/src/main/AndroidManifest.xml)、[`../app/src/main/res/xml/data_extraction_rules.xml`](../app/src/main/res/xml/data_extraction_rules.xml)、[`../core/data/src/main/AndroidManifest.xml`](../core/data/src/main/AndroidManifest.xml) |
+
+## 9. 已验证与未验证
+
+| 方面 | 已验证（自动化测试 / CI） | 未验证（需真机或真实环境） |
 | --- | --- | --- |
-| 原生 Android（Kotlin + Compose） | 与 Android 系统能力（Keystore、通知、后台限制）贴合，单一平台调试直接 | 只覆盖 Android；未来做 iOS 需另建一套 |
-| 原生 iOS（SwiftUI） | 与 iOS 系统能力（Keychain、推送、后台限制）贴合 | 只覆盖 iOS；需要 macOS/Xcode 环境与 Apple 分发条件 |
-| Flutter | 一套代码覆盖 Android/iOS，UI 一致性强 | 需要 Dart/Flutter 工具链；平台能力常需插件或原生桥接；安装包体积需评估 |
-| React Native（含 Expo 等工具链） | 一套代码覆盖双端，Web/TS 生态熟悉时上手快 | 原生模块、签名与构建链需要理解；部分能力依赖 Expo/社区模块与原生配置 |
-| Web/PWA 加壳 | 开发和迭代快，可复用 Web 技能 | 后台运行、安全存储、系统通知与商店分发能力受限，通常只适合作为补充形态 |
+| 协议 | DTO/帧/未知字段容忍、PairingUri、指纹、SettingsPatch、vendor fixtures 契约测试（47 项） | 与真实插件服务端的长期兼容性 |
+| 数据与网络 | REST 头/路径/错误映射（MockWebServer）、TLS pin 匹配/拒绝/主机名替换、WS 心跳/关闭码/退避、仓库状态流/发送幂等/设置/撤销、事件投影（65 项） | 真实局域网端到端配对/收发/重连、弱网、进程被杀恢复、IPv6、多设备并发 |
+| UI | ViewModel 行为与纯逻辑（51 项）、Debug 构建与 lint | Compose 实际渲染与视觉截图、412×916、字体缩放、IME/键盘 insets、HyperOS 后台 |
+| 存储安全 | 代码与静态配置（Keystore 加密、备份排除、明文禁用、权限） | 真机 Keystore/Room 行为、证书轮换、截屏/通知泄露场景 |
+| 性能 | 无 | 长会话帧率、内存、冷启动耗时 |
 
-**没有选定任何一项。** 选择时至少考虑：
-
-- 用户实际要用的手机（Android、iOS，或两者）及最低系统版本。
-- 开发电脑上可用的构建环境与签名条件（Android SDK、macOS/Xcode、真机）。
-- 对系统安全存储、推送通知、扫码/深链、后台恢复的依赖程度。
-- 团队/AI 对该技术栈的熟悉度，以及出问题时排查成本。
-- 分发方式（D6）：GitHub Releases 侧载、内测渠道或应用商店。
-
-## 3. 概念分层（待框架确定后落地）
-
-| 层 | 职责 | 待定问题 |
-| --- | --- | --- |
-| 界面层 | 配对引导、连接状态、会话列表与详情、输入与操作反馈 | 页面结构、导航、视觉风格；是否需要独立设计稿 |
-| 状态与领域层 | 会话、连接、草稿、错误等状态管理 | 状态管理方案随框架确定；是否离线优先 |
-| 连接与协议层 | 发起连接、握手、认证、请求与响应、事件订阅、重连与去重 | 协议格式与权威来源；D1 对应的传输实现；后台/前台切换时的连接策略 |
-| 安全存储 | 设备凭据、配对材料、必要配置 | 使用系统安全存储的具体封装；哪些数据需要加密缓存；退出/注销清理范围 |
-| 平台服务 | 通知、扫码/相机、生物识别、深链、分享或剪贴板（若需要） | 是否纳入 MVP；权限被拒绝时的降级路径 |
-| 诊断与日志 | 定位连接问题、导出脱敏诊断信息 | 保留范围、用户如何触发导出、如何确保无敏感内容 |
-
-## 4. 概念连接状态（名称待定，仅用于讨论）
-
-```text
-未配对 ──启动配对──▶ 配对中 ──成功──▶ 已配对（未连接）
-                                              │
-                                          发起连接
-                                              ▼
-        凭据失效 / 被注销 ◀──失败──   连接中 ──成功──▶ 已连接
-            │                             ▲               │  │
-            ▼                             └──重连中◀──断线──┘  │
-        未配对（清除本地敏感数据）                  │            │
-                                               暂时离线 ◀──────┘
-```
-
-设计要点（提案）：
-
-- “离线”不等于“没有数据”：可以展示已缓存内容，但必须明确标注不是实时状态。
-- 凭据失效或被注销时，停止重试、清除敏感缓存并给出重新配对入口，不无限转圈。
-- APP 从后台回到前台、网络切换、电脑休眠时，能重新确认连接状态而不是假设仍在线。
-- 重连后对未确认是否送达的用户消息不静默重发，避免重复指令（与协议幂等一起设计）。
-
-## 5. 数据与隐私考虑（待确认）
-
-- 设备凭据只存系统安全存储；会话内容是否缓存、缓存多久、注销时清理哪些数据，需要产品与安全决定。
-- 日志不写消息正文、令牌或完整服务端响应；崩溃上报若要启用需先脱敏评估。
-- 通知内容默认最小化（例如只提示“有会话需要处理”），具体由通知方案决定。
-- 若连接模型包含中继，手机端需要信任中继证书与端点身份，具体设计依赖 D1。
-
-## 6. 设计阶段必须回答的问题
-
-- D3：平台优先级、最低系统版本、框架。
-- D1：连接如何发起、是否需要中继、证书如何校验。
-- D4：首次配对交互（扫码、输入码、桌面确认）、凭据存哪、是否加生物识别锁。
-- D2：MVP 页面与能力范围；是否包含推送通知。
-- 协议权威位置确定后，App 的连接层如何与插件端保持版本兼容。
-- 离线缓存策略与注销/卸载时的数据清理。
-
-答案应写入 [`DECISIONS.md`](DECISIONS.md) 并同步更新本文档。
+完整证据与命令见 [`TESTING.md`](TESTING.md)；安全条目状态见 [`SECURITY.md`](SECURITY.md)。
