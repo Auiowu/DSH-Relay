@@ -56,6 +56,8 @@
 | pull_request | #3 `feat/android-ui` | `bfd3968` | success | [53103449773](https://github.com/Auiowu/DSH-Relay/actions/runs/53103449773) |
 | push | `main` | `7183911` | success | [53103921717](https://github.com/Auiowu/DSH-Relay/actions/runs/53103921717) |
 
+注：`4a1dd7a`、`bfd3968` 是 PR #2、#3 原评审 head 的历史 PR 分支提交（squash 合并前），不在当前 `main` 历史中；当前 `main` 上的合并提交分别为 `19ba8bd`、`7183911`。
+
 合入记录：PR #1（`dccaa36`，工程地基与 CI）、PR #2（`19ba8bd`，协议与数据核心）、PR #3（`7183911`，Compose 界面与交互）。
 
 ## 4. 覆盖范围
