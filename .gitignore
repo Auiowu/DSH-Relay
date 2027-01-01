@@ -1,0 +1,27 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# Local environment (never commit SDK paths)
+local.properties
+
+# IDE
+.idea/
+*.iml
+
+# Kotlin / native build caches
+.kotlin/
+.cxx/
+.externalNativeBuild/
+captures/
+
+# Build outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# OS noise
+.DS_Store
+Thumbs.db
