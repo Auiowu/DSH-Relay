@@ -189,8 +189,8 @@ fun SessionDetailScreen(
             }
     }
 
-    // Real user gestures are reported through interactionSource, so a drag that starts while a
-    // programmatic pin is in flight is still recognised as user intent.
+    // Real user gestures are reported through interactionSource: touching the timeline stops following
+    // immediately, even if a pin for a streaming delta was scheduled in the same frame.
     LaunchedEffect(listState, followController) {
         listState.interactionSource.interactions.collect { interaction ->
             when (interaction) {
@@ -198,14 +198,17 @@ fun SessionDetailScreen(
                 is DragInteraction.Stop, is DragInteraction.Cancel -> {
                     followController.onUserDragStop()
                     if (!listState.isScrollInProgress) {
-                        followController.onScrollStopped(atBottom = !listState.canScrollBackward)
+                        val atBottom = isListAtBottom(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                        followController.onScrollStopped(atBottom = atBottom)
                     }
                 }
             }
         }
     }
 
-    // While the user reads older messages we stop following; returning to the bottom resumes following.
+    // Any scroll observed here is user-driven (pins use requestScrollToItem and never start a scroll
+    // session). Wait one frame after scrolling stops so the final layout position is stable before
+    // deciding whether the user actually returned to the bottom.
     LaunchedEffect(listState, followController) {
         snapshotFlow { listState.isScrollInProgress }
             .distinctUntilChanged()
@@ -213,7 +216,11 @@ fun SessionDetailScreen(
                 if (scrolling) {
                     followController.onScrollStarted()
                 } else {
-                    followController.onScrollStopped(atBottom = !listState.canScrollBackward)
+                    withFrameNanos { }
+                    if (!listState.isScrollInProgress) {
+                        val atBottom = isListAtBottom(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                        followController.onScrollStopped(atBottom = atBottom)
+                    }
                 }
             }
     }
@@ -231,12 +238,7 @@ fun SessionDetailScreen(
             followController.requestFollowBottom()
             withFrameNanos { }
             if (!followController.isUserGestureActive && !listState.isScrollInProgress) {
-                followController.beginProgrammaticScroll()
-                try {
-                    runCatching { listState.scrollToItem(0) }
-                } finally {
-                    followController.endProgrammaticScroll()
-                }
+                runCatching { listState.requestScrollToItem(0) }
             }
         }
     }
@@ -385,8 +387,9 @@ private fun SessionDetail.expectedVisibleItemCount(): Int =
 /**
  * Jump to the newest item after the LazyColumn has applied the new data. Waiting for layoutInfo to
  * report the expected item count avoids scrolling against the previous item list (the original bug).
- * The programmatic window only wraps the actual scroll and is skipped entirely if the user is
- * dragging/flinging or the follow state changed while waiting for layout.
+ * [LazyListState.requestScrollToItem] only changes the scroll position for the next measure: it does not
+ * start a scroll session, so it cannot be cancelled mid-flight by a user gesture nor be mistaken for
+ * user input. The pin is skipped entirely while the user is touching/flinging or following is off.
  */
 private suspend fun pinToNewest(
     listState: LazyListState,
@@ -399,13 +402,10 @@ private suspend fun pinToNewest(
         frames += 1
     }
     withFrameNanos { }
-    if (!controller.shouldPerformPin() || listState.isScrollInProgress) return
-    controller.beginProgrammaticScroll()
-    try {
-        runCatching { listState.scrollToItem(0) }
-    } finally {
-        controller.endProgrammaticScroll()
+    if (!controller.shouldPerformPin() || listState.isScrollInProgress) {
+        return
     }
+    runCatching { listState.requestScrollToItem(0) }
 }
 
 private const val MAX_PIN_WAIT_FRAMES = 10
