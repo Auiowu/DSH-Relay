@@ -38,8 +38,17 @@ jobs:
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          # The runner image keeps cmdline-tools under a versioned directory and
+          # does not put sdkmanager on PATH, so resolve it from ANDROID_HOME.
+          shopt -s nullglob
+          sdkmanagers=( "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager )
+          if [ ${#sdkmanagers[@]} -eq 0 ]; then
+            echo "sdkmanager not found under $ANDROID_HOME/cmdline-tools" >&2
+            exit 1
+          fi
+          SDKMANAGER="${sdkmanagers[0]}"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@v4
