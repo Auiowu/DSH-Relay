@@ -47,6 +47,7 @@ ksp {
 }
 
 dependencies {
+    implementation(project(":core:protocol"))
     api(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
     api(libs.kotlinx.serialization.json)
@@ -64,4 +65,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
 }
