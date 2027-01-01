@@ -1,67 +1,82 @@
 # AI 上手 — DSH Relay（手机端）
 
 > 写给刚加入本仓库的 AI / 协作者。先读本文件恢复上下文，再按需进入细节文档。  
-> 更新日期：2026-12-31
+> 更新日期：2027-01-01
 
 ## 30 秒了解
 
-- **这个仓库是什么**：连接远程电脑上 DeepSeek Harness（DSH）的手机 APP。
-- **现在在哪**：刚建好仓库和文档，处于 Phase 0 → Phase 1；没有 APP 代码、没有选定平台或框架、没有可安装包。
-- **谁定方案**：用户。手机平台、框架、交互范围、连接方式、配对认证、推送与分发都还没有确认；AI 负责整理选项和记录决定，不替用户拍板。
-- **下一步**：用户给出方案方向 → 记录决策 → Phase 2 在目标平台做最小技术验证（构建、真机运行、安全存储、连接）→ 再写 MVP。
+- **这个仓库是什么**：连接远程电脑上 DeepSeek Harness（DSH）的 Android 手机 APP（Kotlin + Jetpack Compose），首版只做局域网直连。
+- **现在在哪**：正式制作阶段（2027-01-01 起）。首版 Android 切片已合并到 `main`：工程地基（PR #1）、协议与数据核心（PR #2）、Compose 界面与交互（PR #3）。自动化测试 163 项通过，Android CI 通过，debug APK 由 CI 产出 artifact。
+- **还差什么**：真机/模拟器运行与截图验收、真实插件运行时与真实局域网端到端联调、HyperOS 后台/弱网/性能实测、release 签名与分发（D6 待定，许可证待定）。在补齐这些证据前，首版不能写成“已验证”“可用”或“已发布”。
+- **谁定方案与发布**：许可证、分发渠道、是否上架等仍由用户决定；已接受工程决定见 [`DECISIONS.md`](DECISIONS.md)。
 
 ## 阅读顺序
 
 1. 本文件。
-2. [`../AGENTS.md`](../AGENTS.md)：硬规则（当前阶段不写实现、移动端安全红线、Git 约定）。
-3. [`DECISIONS.md`](DECISIONS.md)：哪些已经确认、哪些仍待定。
-4. [`PROJECT_STRUCTURE.md`](PROJECT_STRUCTURE.md)：文件在哪、改什么要同步什么。
-5. 按任务继续读：[`PRODUCT.md`](PRODUCT.md)、[`ARCHITECTURE.md`](ARCHITECTURE.md)、[`ROADMAP.md`](ROADMAP.md)、[`SECURITY.md`](SECURITY.md)、[`TESTING.md`](TESTING.md)、[`CONTRIBUTING.md`](CONTRIBUTING.md)。
-6. 需要工作区全局信息时，看上一级工作区的 `README.md`、`PLAN.md`、`docs/ARCHITECTURE.md`、`docs/GLOSSARY.md`（不随本仓库分发）。
+2. [`../AGENTS.md`](../AGENTS.md)：硬规则（阶段、子代理、PR/CI 门禁、安全红线、路径隐私）。
+3. [`DECISIONS.md`](DECISIONS.md)：已接受决定（A-001 起）与仍待定项。
+4. [`PROJECT_STRUCTURE.md`](PROJECT_STRUCTURE.md)：实际目录、模块、测试与文档职责。
+5. 按任务继续读：[`ARCHITECTURE.md`](ARCHITECTURE.md)、[`PRODUCT.md`](PRODUCT.md)、[`TESTING.md`](TESTING.md)、[`SECURITY.md`](SECURITY.md)、[`ROADMAP.md`](ROADMAP.md)、[`CONTRIBUTING.md`](CONTRIBUTING.md)。
+6. 需要工作区全局信息时，看工作区根的 `README.md`、`PLAN.md`、`DECISIONS.md`、`docs/ARCHITECTURE.md`、`docs/GLOSSARY.md`（不随本仓库分发）。
 
 ## 当前可以安全做的事
 
-- 阅读仓库、工作区文档与插件仓库（只读）。
-- 把平台、框架、交互和 MVP 范围的选项与代价整理清楚，标明对插件端与协议的影响，交给用户选择。
-- 修正文档错误、补充链接、维护结构说明。
-- 在用户明确要求下，把调研结论写到工作区 `Other/reference/`。
+- 阅读本仓库代码与文档；只读查看插件仓库及协议权威（<https://github.com/Auiowu/dsh-plugin-relay/tree/main/protocol>）。
+- 在独立分支/独立 worktree 中修复 bug、补充测试、完善文档；按 PR 流程提交并由独立评审合并。
+- 运行 Gradle 单测、lint、`assembleDebug`；在具备 JDK 17 与 Android SDK 35 的环境（`<android-env>`）执行。
+- 在用户授权的范围内做真机/模拟器验收并记录证据；证据放仓库外工作区临时区，不提交截图与日志，除非是明确的仓库文档资源。
+- 在用户明确要求下，把调研结论写到工作区临时区。
 
 ## 现在不能做的事
 
-- 不初始化任何手机项目脚手架、不选平台或框架、不写 APP 代码、不添加依赖或构建配置。
-- 不把一个候选平台或框架写成结论；不因为熟悉某个框架就默认选它。
-- 不向插件仓库复制代码，不私自定义最终协议。
-- 不声称任何能力在真机上“能用”“安全”或“已验证”。
+- 不未经授权把插件安装或启用到用户现有 DSH profile，不改用户 profile 或配置。
+- 不提交密钥、令牌、`.env`、签名文件、构建产物、`local.properties` 或本机绝对路径。
+- 不直接推送 `main`、不 force push、不绕过失败的 hook 或必需 CI 检查；不自行合并自己的 PR。
+- 不把未在真机/真实环境验证的内容写成“已验证”“可用”“已发布”；不把自动测试当作用户端到端验收。
+- 不向插件仓库复制本仓库代码，不私自定义协议；协议变更先改插件仓库 `protocol/`，再单独 PR 更新 vendor 快照。
+- 不在提交、PR 描述、文档中写本机绝对路径、用户名或 worktree 绝对位置。
 
-## 开始实现前必须确认的问题
+## 当前决定速查
 
-| 问题 | 去哪里看 | 当前状态 |
+| 问题 | 结论 | 详见 |
 | --- | --- | --- |
-| 先做 Android、iOS 还是双平台？ | 工作区根 `PLAN.md` D3；[`ARCHITECTURE.md`](ARCHITECTURE.md) | 待定 |
-| 用原生还是跨平台框架？ | [`ARCHITECTURE.md`](ARCHITECTURE.md)；[`DECISIONS.md`](DECISIONS.md) A-101/A-102 | 待定 |
-| 连接模型怎么影响 App 网络层？ | 工作区根 `PLAN.md` D1；[`ARCHITECTURE.md`](ARCHITECTURE.md) | 待定 |
-| MVP 要做哪些页面和操作？ | [`PRODUCT.md`](PRODUCT.md)；工作区根 `PLAN.md` D2 | 待定 |
-| 首次配对与设备认证怎么交互？ | 工作区根 `PLAN.md` D4；[`SECURITY.md`](SECURITY.md) | 待定 |
-| 是否做推送通知、后台保活边界是什么？ | [`PRODUCT.md`](PRODUCT.md)；[`ARCHITECTURE.md`](ARCHITECTURE.md) | 待定 |
-| 如何分发（侧载、内测、商店）与许可证？ | 工作区根 `PLAN.md` D6；[`CONTRIBUTING.md`](CONTRIBUTING.md) | 待定 |
+| 平台与框架 | Android 首发，Kotlin + Jetpack Compose；`:app` / `:core:data` / `:core:protocol`；minSdk 26 / targetSdk 35 / JDK 17 | A-004 |
+| 连接模型 | 局域网直连，HTTPS/WSS 同端口（默认 48765），不经过中继 | A-005 |
+| 配对与凭据 | `dshrelay://pair?...` 配对 URI + 证书指纹 pin；设备令牌存 Android Keystore（AES-256-GCM） | A-005 |
+| 协议权威 | 插件仓库 `protocol/`（v1 + P1–P10 澄清）；App vendor fixtures/schema 做契约测试 | A-006 |
+| 首版范围 | 配对、连接、已有会话列表/详情实时输出、发送/停止、模型/推理/团队设置、主题、断开并忘记；不做中继/语音/附件/推送/扫码/新建删除会话等 | A-008、[`PRODUCT.md`](PRODUCT.md) |
+| 验证状态 | 163 项单元测试、lint 0 errors、assembleDebug 与 Android CI 通过；真机/端到端/性能未验证 | [`TESTING.md`](TESTING.md) |
+| 许可证与分发（D6） | **待定**：无 release 签名、无正式分发，CI 仅产出 debug APK artifact | [`DECISIONS.md`](DECISIONS.md) |
+| 通知与后台（A-107） | **待定**：首版不做通知 | [`PRODUCT.md`](PRODUCT.md) |
+
+## 命令速查
+
+```bash
+# 仓库根目录；Windows 用 gradlew.bat
+./gradlew --no-daemon :core:protocol:test :core:data:testDebugUnitTest :app:testDebugUnitTest :core:data:lintDebug :app:lintDebug :core:data:assembleDebug :app:assembleDebug
+```
+
+更多测试证据、CI run 与覆盖范围见 [`TESTING.md`](TESTING.md)。
 
 ## 手机端的特别提醒
 
-- 手机与桌面不同：屏幕小、网络会切换、系统会回收后台进程、权限需要用户授予；设计连接和状态时要按“随时可能断线、回到前台要能恢复”来考虑。
-- 凭据与会话属于敏感数据：系统安全存储、日志脱敏、通知最小化展示是设计前提，不是收尾工作。
-- 构建与发布链条较重（SDK、签名、真机/模拟器、商店或侧载）。平台决定后，先在 Phase 2 验证目标环境能否实际构建并安装到设备，再铺功能。
+- 手机与桌面不同：屏幕小、网络会切换、系统会回收后台进程、权限需要用户授予；连接、重连、草稿保留与状态恢复要按“随时可能断线”考虑。
+- 凭据与会话属于敏感数据：Keystore、TLS pin、日志脱敏、备份排除、最小权限是硬约束。
+- Android Keystore、Room、Compose 渲染、高刷/滚动、IME insets 与 HyperOS 后台行为无法用 JVM 单测替代，改动相关代码时必须说明未验证项。
+- 首版不伪造未实现能力：不支持的能力入口应置灰/提示，而不是展示不可用控件。
 
-## 当用户确认一个方案时
+## 改代码 / 改文档时的流程
 
-1. 在 [`DECISIONS.md`](DECISIONS.md) 写清决定、备选和影响（跨仓库决定还要写工作区根 `DECISIONS.md`）。
-2. 更新工作区根 `PLAN.md` 的待决策表与阶段；更新本仓库 [`ARCHITECTURE.md`](ARCHITECTURE.md)、[`PRODUCT.md`](PRODUCT.md)、[`ROADMAP.md`](ROADMAP.md)、[`SECURITY.md`](SECURITY.md)、[`TESTING.md`](TESTING.md) 中受影响的部分。
-3. 涉及两端接口时，先在约定的权威位置写清契约，再写实现。
-4. 从 Phase 2 技术验证开始，验证记录要有可复现步骤与真实结果，不把预期写成结果。
+1. 从最新 `main` 建独立分支并在独立 worktree 开发；写入范围不与其他模块重叠。
+2. 涉及行为、架构、范围或安全要求变化时，先更新 [`DECISIONS.md`](DECISIONS.md)（必要时代理工作区级决定），再改实现与文档。
+3. 新行为补测试；运行相关 Gradle 任务；协议/契约改动先合并插件仓库 PR 再更新 vendor 快照。
+4. `git add` 仅本次文件，写清提交说明；推送分支并提 PR；由独立评审与 Android CI 通过后合并，不自行合并。
+5. 同步文档：架构/数据流 → [`ARCHITECTURE.md`](ARCHITECTURE.md)；目录 → [`PROJECT_STRUCTURE.md`](PROJECT_STRUCTURE.md)；范围/状态 → [`PRODUCT.md`](PRODUCT.md)、[`ROADMAP.md`](ROADMAP.md)；测试/证据 → [`TESTING.md`](TESTING.md)；安全 → [`SECURITY.md`](SECURITY.md)；用户可见变化 → [`../CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 交付时的自检
 
-- [ ] 是否只改了本仓库文件，工作区 `Other/` 的临时材料没有混入？
-- [ ] 有没有把待定项误写成已确认，或把没跑过的构建/测试写成通过？
-- [ ] 文档中新增的命令、路径、版本是否实际执行/核对过？
+- [ ] 是否只改了本次写入范围内的文件；没有把构建产物、`local.properties`、密钥、截图或临时材料带进仓库？
+- [ ] 是否有把待定项误写成已确认、把未验证项写成已验证，或把未跑过的构建/测试写成通过？
+- [ ] 文档中新增的命令、路径、版本、测试数量、PR/Actions 引用是否实际核对过？
+- [ ] 是否只 `git add` 了本次文件并写好提交说明？提交、PR、文档中是否没有本机绝对路径/用户名/worktree 绝对位置？
 - [ ] 用户可见变化是否记入 [`../CHANGELOG.md`](../CHANGELOG.md)？
-- [ ] 是否只 `git add` 了本轮文件并写好提交说明？
