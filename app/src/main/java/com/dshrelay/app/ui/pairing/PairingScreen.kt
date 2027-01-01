@@ -51,6 +51,7 @@ import com.dshrelay.app.ui.components.DshMessageBar
 import com.dshrelay.app.ui.components.PrimaryButton
 import com.dshrelay.app.ui.components.TextActionButton
 import com.dshrelay.app.ui.theme.DshTheme
+import com.dshrelay.app.util.PairingCopy
 
 /** Pairing screen: paste a pairing URI, optionally rename the device, then connect. */
 @Composable
@@ -94,7 +95,7 @@ fun PairingScreen(
             Text("连接电脑上的 DeepSeek Harness", style = type.page, color = colors.ink)
             Spacer(Modifier.height(10.dp))
             Text(
-                "在电脑上打开 DSH 的 Relay 插件完成配对，然后把配对链接粘贴到这里。",
+                PairingCopy.INTRO,
                 style = type.meta,
                 color = colors.ink2,
             )
@@ -238,20 +239,18 @@ fun PairingScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     DshIcon(R.drawable.ic_info, contentDescription = null, tint = colors.ink2, size = 18.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text("如何获取配对链接", style = type.bodyStrong, color = colors.ink)
+                    Text(PairingCopy.HELP_TITLE, style = type.bodyStrong, color = colors.ink)
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("1. 在电脑上启动 DSH，并确认 Relay 插件已启用。", style = type.meta, color = colors.ink2)
+                Text(PairingCopy.HELP_STEP_1, style = type.meta, color = colors.ink2)
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    "2. 在电脑浏览器打开 https://127.0.0.1:48765/v1/local/pairing ，或查看插件显示的配对信息，复制配对链接。",
-                    style = type.meta,
-                    color = colors.ink2,
-                )
+                Text(PairingCopy.HELP_STEP_2, style = type.meta, color = colors.ink2)
+                Spacer(Modifier.height(2.dp))
+                Text(PairingCopy.HELP_DOC_URL, style = type.caption, color = colors.ink3)
                 Spacer(Modifier.height(4.dp))
-                Text("3. 让手机与电脑连接同一局域网，把链接粘贴到上方。", style = type.meta, color = colors.ink2)
+                Text(PairingCopy.HELP_STEP_3, style = type.meta, color = colors.ink2)
                 Spacer(Modifier.height(8.dp))
-                Text("配对链接包含一次性配对码，请勿分享给他人。", style = type.caption, color = colors.ink3)
+                Text(PairingCopy.HELP_TIP, style = type.caption, color = colors.ink3)
             }
             Spacer(Modifier.height(32.dp))
         }
