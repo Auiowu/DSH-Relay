@@ -62,6 +62,18 @@ class ScrollFollowControllerTest {
     }
 
     @Test
+    fun pureProgrammaticScrollEndingAtBottomKeepsFollowing() {
+        val controller = ScrollFollowController()
+        assertTrue(controller.onNewestChanged("user:u1:false:3"))
+        controller.beginProgrammaticScroll()
+        controller.onScrollStarted()
+        controller.endProgrammaticScroll()
+        controller.onScrollStopped(atBottom = true)
+        assertTrue(controller.following)
+        assertTrue(controller.onNewestChanged("assistant:a1:1:1:COMPLETE:true"))
+    }
+
+    @Test
     fun nestedProgrammaticScrollsCountDownSafely() {
         val controller = ScrollFollowController()
         controller.beginProgrammaticScroll()
@@ -75,27 +87,104 @@ class ScrollFollowControllerTest {
     }
 
     @Test
-    fun scrollStopWithoutStartKeepsFollowing() {
-        val controller = ScrollFollowController()
-        controller.onScrollStopped(atBottom = false)
-        assertTrue(controller.following)
-        assertTrue(controller.onNewestChanged("user:u1:false:3"))
+    fun scrollStopOutsideProgrammaticWindowCalibratesFromActualPosition() {
+        val away = ScrollFollowController()
+        away.onScrollStopped(atBottom = false)
+        assertFalse(away.following)
+        assertFalse(away.shouldPerformPin())
+        assertFalse(away.onNewestChanged("assistant:a1:1:1:COMPLETE:true"))
+
+        val back = ScrollFollowController(initialFollowing = false)
+        back.onScrollStopped(atBottom = true)
+        assertTrue(back.following)
+        assertTrue(back.onNewestChanged("assistant:a1:1:1:COMPLETE:true"))
     }
 
     @Test
     fun sendIntentResumesFollowingAndClearsPendingUserScroll() {
         val controller = ScrollFollowController()
         assertTrue(controller.onNewestChanged("user:u1:false:3"))
-        controller.onScrollStarted()
-        controller.onScrollStopped(atBottom = false)
-        assertFalse(controller.following)
+        controller.onScrollStarted() // a stale user scroll is still settling when the user taps send
+        assertFalse(controller.shouldPerformPin())
 
-        controller.onScrollStarted() // a scroll was still pending when the user tapped send
         controller.requestFollowBottom()
         assertTrue(controller.following)
-        controller.onScrollStopped(atBottom = false)
-        assertTrue(controller.following)
+        assertTrue(controller.shouldPerformPin())
         assertTrue(controller.onNewestChanged("user:u2:false:3"))
+    }
+
+    @Test
+    fun userDragInsideProgrammaticWindowIsHonoured() {
+        // Reviewer race: pin started -> user starts dragging inside the programmatic window -> pin ends ->
+        // user releases away from the bottom. Following must settle to false and later deltas must not pin.
+        val controller = ScrollFollowController()
+        assertTrue(controller.onNewestChanged("assistant:a1:1:1:COMPLETE:true"))
+
+        controller.beginProgrammaticScroll()
+        controller.onUserDragStart()
+        controller.onScrollStarted()
+        controller.endProgrammaticScroll()
+        controller.onUserDragStop()
+        controller.onScrollStopped(atBottom = false)
+
+        assertFalse(controller.following)
+        assertFalse(controller.shouldPerformPin())
+        assertFalse(controller.onNewestChanged("assistant:a1:2:2:COMPLETE:true"))
+        assertFalse(controller.onNewestChanged("assistant:a1:3:3:COMPLETE:true"))
+
+        // The user scrolls back to the bottom: the next delta follows again.
+        controller.onUserDragStart()
+        controller.onScrollStarted()
+        controller.onUserDragStop()
+        controller.onScrollStopped(atBottom = true)
+        assertTrue(controller.following)
+        assertTrue(controller.onNewestChanged("assistant:a1:4:4:COMPLETE:true"))
+    }
+
+    @Test
+    fun userDragInsideProgrammaticWindowEndingAtBottomKeepsFollowing() {
+        val controller = ScrollFollowController()
+        assertTrue(controller.onNewestChanged("user:u1:false:3"))
+        controller.beginProgrammaticScroll()
+        controller.onUserDragStart()
+        controller.onScrollStarted()
+        controller.endProgrammaticScroll()
+        controller.onUserDragStop()
+        controller.onScrollStopped(atBottom = true)
+        assertTrue(controller.following)
+        assertTrue(controller.onNewestChanged("assistant:a1:1:1:COMPLETE:true"))
+    }
+
+    @Test
+    fun scrollStoppingAfterProgrammaticWindowSettlesFromActualPosition() {
+        // Even without an explicit drag event, a scroll that stops outside the programmatic window
+        // is calibrated from the real position, so a user gesture hidden in the window still wins.
+        val controller = ScrollFollowController()
+        assertTrue(controller.onNewestChanged("assistant:a1:1:1:COMPLETE:true"))
+        controller.beginProgrammaticScroll()
+        controller.onScrollStarted()
+        controller.endProgrammaticScroll()
+        controller.onScrollStopped(atBottom = false)
+        assertFalse(controller.following)
+        assertFalse(controller.onNewestChanged("assistant:a1:2:2:COMPLETE:true"))
+    }
+
+    @Test
+    fun pinIsSkippedWhileUserGestureOrPendingScrollIsActive() {
+        val controller = ScrollFollowController()
+        assertTrue(controller.onNewestChanged("assistant:a1:1:1:COMPLETE:true"))
+
+        controller.onUserDragStart()
+        assertFalse(controller.shouldPerformPin())
+        assertFalse(controller.onNewestChanged("assistant:a1:2:2:COMPLETE:true"))
+        controller.onScrollStarted()
+        controller.onUserDragStop()
+        assertFalse("fling/pending scroll still blocks pinning", controller.shouldPerformPin())
+
+        controller.onScrollStopped(atBottom = true)
+        assertTrue(controller.shouldPerformPin())
+        assertTrue(controller.following)
+        assertTrue(controller.onNewestChanged("assistant:a1:3:3:COMPLETE:true"))
     }
 
     @Test
