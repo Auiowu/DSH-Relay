@@ -12,6 +12,8 @@ internal sealed interface ApplyOutcome {
     data class Gap(val expectedSeq: Long, val receivedSeq: Long) : ApplyOutcome
 }
 
+private val TERMINAL_TURN_STATUSES: Set<String> = setOf("cancelled", "completed", "failed")
+
 internal fun mapSessionStatus(raw: String?): SessionStatus = when (raw) {
     "idle" -> SessionStatus.IDLE
     "running" -> SessionStatus.RUNNING
@@ -220,7 +222,7 @@ internal class SessionProjection(
                 is OrderRef.Pending -> if (pending.containsKey(ref.clientMessageId)) order.add(ref)
                 is OrderRef.Message -> {
                     val s = savedStreams.firstOrNull { it.messageId == ref.messageId }
-                    if (s != null && !messages.containsKey(s.messageId)) {
+                    if (s != null && !messages.containsKey(s.messageId) && !isTurnTerminal(s.turnId)) {
                         messages[s.messageId] = s
                         order.add(OrderRef.Message(s.messageId))
                     }
@@ -229,7 +231,7 @@ internal class SessionProjection(
             }
         }
         savedStreams.forEach { s ->
-            if (!messages.containsKey(s.messageId)) {
+            if (!messages.containsKey(s.messageId) && !isTurnTerminal(s.turnId)) {
                 messages[s.messageId] = s
                 order.add(OrderRef.Message(s.messageId))
             }
@@ -393,8 +395,16 @@ internal class SessionProjection(
     }
 
     private fun applyTurn(event: SessionEvent) {
-        val turnId = event.turnId ?: return
-        turns[turnId] = TurnEntry(turnId, event.status ?: "", event.errorCode, event.ts)
+        val turnId = event.turnId
+        val status = event.status ?: ""
+        if (turnId == null) {
+            // Defensive: without a turnId we cannot attribute streaming to a specific turn, so a
+            // terminal turn event clears every still-active placeholder in this session only.
+            if (status in TERMINAL_TURN_STATUSES) clearStreamingForTurn(null)
+            return
+        }
+        turns[turnId] = TurnEntry(turnId, status, event.errorCode, event.ts)
+        if (status in TERMINAL_TURN_STATUSES) clearStreamingForTurn(turnId)
     }
 
     private fun applySessionSummary(event: SessionEvent) {
@@ -402,12 +412,48 @@ internal class SessionProjection(
         val hasStatus = event.status != null || "status" in event.presentFields
         val hasTitle = event.title != null || "title" in event.presentFields
         val hasPreview = "lastMessagePreview" in event.presentFields || event.lastMessagePreview != null
+        val nextStatus = if (hasStatus) mapSessionStatus(event.status) else cur.status
         session = cur.copy(
             title = if (hasTitle) (event.title ?: cur.title) else cur.title,
-            status = if (hasStatus) mapSessionStatus(event.status) else cur.status,
+            status = nextStatus,
             lastMessagePreview = if (hasPreview) event.lastMessagePreview else cur.lastMessagePreview,
             updatedAt = maxOf(cur.updatedAt, event.ts),
         )
+        // An idle/error session has no active turn: cancel-style servers may omit a final assistant
+        // message, so drop any transient stream placeholder left behind. Final messages (streaming
+        // == false) and awaiting_action (turn still alive) are unaffected.
+        if (hasStatus && (nextStatus == SessionStatus.IDLE || nextStatus == SessionStatus.ERROR)) {
+            clearStreaming()
+            // A terminal session summary also ends any turn still marked started in this projection
+            // (e.g. a snapshot captured mid-turn): do not let it keep the stop bar/"running" alive.
+            turns.values.removeIf { it.status == "started" }
+        }
+    }
+
+    private fun isTurnTerminal(turnId: String?): Boolean =
+        turnId != null && turns[turnId]?.status in TERMINAL_TURN_STATUSES
+
+    /**
+     * Removes transient streaming placeholders belonging to a finished turn. Final persistent
+     * assistant messages (streaming == false) are never touched, so a later terminal message event
+     * for the same turn is still appended normally.
+     */
+    private fun clearStreamingForTurn(turnId: String?) {
+        val iterator = order.iterator()
+        while (iterator.hasNext()) {
+            val ref = iterator.next()
+            if (ref is OrderRef.Message) {
+                val m = messages[ref.messageId] ?: continue
+                val belongs = turnId == null || m.turnId == null || m.turnId == turnId
+                if (m.streaming && belongs) {
+                    messages.remove(ref.messageId)
+                    iterator.remove()
+                }
+            }
+        }
+        messages.values.removeIf { m ->
+            m.streaming && (turnId == null || m.turnId == null || m.turnId == turnId)
+        }
     }
 
     // ---------------------------------------------------------------- transient frames
@@ -418,6 +464,8 @@ internal class SessionProjection(
      */
     fun applyDelta(turnId: String?, messageId: String?, delta: String?, now: Long) {
         if (messageId.isNullOrEmpty() || delta.isNullOrEmpty()) return
+        // A late delta for an already finished turn must not revive a cleared placeholder.
+        if (turnId != null && turns[turnId]?.status in TERMINAL_TURN_STATUSES) return
         val existing = messages[messageId]
         if (existing != null) {
             if (!existing.streaming) return // final message already applied: ignore late delta

@@ -698,4 +698,40 @@ class RepositoryFlowTest {
         assertEquals(1, h.engine.connections.size)
         job.cancel()
     }
+
+    @Test fun turnCancelledClearsStreamingPlaceholderInRepositoryFlow() = runTest {
+        val h = newHarness()
+        connect(h)
+        val details = mutableListOf<SessionDetail>()
+        val job = backgroundScope.launch { h.repo.observeSession("ses_01").collect { details += it } }
+        runCurrent()
+        val conn = h.engine.current
+        conn.serverSend("{\"type\":\"delta\",\"sessionId\":\"ses_01\",\"turnId\":\"turn_cancel\",\"messageId\":\"msg_cancel\",\"delta\":\"半截回答\"}")
+        runCurrent(); advanceTimeBy(40); runCurrent()
+        assertTrue((details.last().items.last() as TimelineItem.AssistantMessage).streaming)
+
+        // Server emits only the persistent terminal turn event (no assistant message) for cancel.
+        conn.serverSend(eventFrame("{\"seq\":13,\"type\":\"turn\",\"ts\":200,\"turnId\":\"turn_cancel\",\"status\":\"cancelled\"}"))
+        runCurrent()
+        val afterCancel = details.last()
+        assertEquals(13L, afterCancel.latestSeq)
+        assertFalse(afterCancel.items.any { it.id == "msg_cancel" })
+        assertFalse(afterCancel.items.any { it is TimelineItem.AssistantMessage && it.streaming })
+        assertTrue(afterCancel.items.any { it.id == "msg_u1" })
+
+        // Later idle summary keeps placeholder gone; a subsequent final assistant message appends.
+        conn.serverSend(eventFrame("{\"seq\":14,\"type\":\"session\",\"ts\":210,\"status\":\"idle\"}"))
+        runCurrent()
+        assertFalse(details.last().items.any { it.id == "msg_cancel" })
+        assertFalse(details.last().running)
+        conn.serverSend(eventFrame("{\"seq\":15,\"type\":\"message\",\"ts\":220,\"messageId\":\"msg_cancel\",\"role\":\"assistant\",\"content\":\"最终落定\",\"status\":\"cancelled\",\"turnId\":\"turn_cancel\"}"))
+        runCurrent()
+        val final = details.last().items.last() as TimelineItem.AssistantMessage
+        assertEquals("msg_cancel", final.id)
+        assertEquals("最终落定", final.content)
+        assertFalse(final.streaming)
+        assertEquals(MessageStatus.CANCELLED, final.status)
+        job.cancel(); runCurrent()
+        h.repo.close()
+    }
 }

@@ -384,4 +384,102 @@ class SessionProjectionTest {
         assertTrue("msg_u1" in ids)
         assertEquals(13L, p.lastAppliedSeq) // transient cleanup never touches seq
     }
+
+    @Test fun turnCancelledClearsStreamingPlaceholderAndLaterFinalMessageStillAppends() {
+        val p = projected()
+        p.applyDelta("turn_2", "msg_a2", "半截回答", now = 500)
+        assertTrue((detail(p).items.last() as TimelineItem.AssistantMessage).streaming)
+
+        // Cancel arrives as a persistent turn event; no assistant message event is emitted.
+        assertEquals(ApplyOutcome.Applied, p.applyEvent(turnEvent(13, 600, "turn_2", "cancelled")))
+        val afterCancel = detail(p)
+        assertEquals(13L, afterCancel.latestSeq)
+        assertFalse(afterCancel.items.any { it.id == "msg_a2" })
+        assertFalse(afterCancel.items.any { it is TimelineItem.AssistantMessage && it.streaming })
+        assertFalse(afterCancel.items.any { it is TimelineItem.AssistantMessage && it.content.contains("半截") })
+        assertTrue(afterCancel.items.any { it.id == "msg_u1" }) // settled items untouched
+        assertTrue(afterCancel.items.any { it.id == "tool_1" })
+        assertTrue(afterCancel.running) // session summary stays running until the idle session event arrives
+
+        // A late delta for the finished turn must not revive the placeholder.
+        p.applyDelta("turn_2", "msg_a2", " late", now = 650)
+        assertFalse(detail(p).items.any { it.id == "msg_a2" })
+
+        // If a final persistent assistant message does arrive for the same turn later, append it.
+        assertEquals(
+            ApplyOutcome.Applied,
+            p.applyEvent(messageEvent(14, 700, "msg_a2", role = "assistant", content = "最终落定", turnId = "turn_2")),
+        )
+        val final = detail(p).items.last() as TimelineItem.AssistantMessage
+        assertEquals("msg_a2", final.id)
+        assertEquals("最终落定", final.content)
+        assertFalse(final.streaming)
+        assertTrue(detail(p).items.any { it.id == "msg_u1" })
+    }
+
+    @Test fun turnFailedAndCompletedAlsoClearStreamingAndKeepFinalMessages() {
+        for (terminal in listOf("failed", "completed")) {
+            val p = projected()
+            p.applyDelta("turn_x", "msg_x", "partial", now = 500)
+            assertEquals(ApplyOutcome.Applied, p.applyEvent(turnEvent(13, 600, "turn_x", terminal)))
+            assertFalse("terminal=" + terminal, detail(p).items.any { it.id == "msg_x" || (it is TimelineItem.AssistantMessage && it.streaming) })
+        }
+
+        // A final assistant message that already landed must survive a later terminal turn event.
+        val p = projected()
+        p.applyDelta("turn_2", "msg_a2", "streamed", now = 500)
+        p.applyEvent(messageEvent(13, 600, "msg_a2", role = "assistant", content = "final answer", turnId = "turn_2"))
+        p.applyEvent(turnEvent(14, 700, "turn_2", "completed"))
+        val final = detail(p).items.last() as TimelineItem.AssistantMessage
+        assertEquals("msg_a2", final.id)
+        assertEquals("final answer", final.content)
+        assertFalse(final.streaming)
+        assertTrue(detail(p).items.any { it.id == "msg_u1" })
+    }
+
+    @Test fun terminalTurnOnlyClearsItsOwnStreamingAndOtherSessionsAreUnaffected() {
+        val p = projected()
+        p.applyDelta("turn_A", "msg_A", "A half", now = 500)
+        p.applyDelta("turn_B", "msg_B", "B half", now = 510)
+        p.applyEvent(turnEvent(13, 600, "turn_A", "cancelled"))
+        val ids = detail(p).items.map { it.id }
+        assertFalse("msg_A" in ids)
+        assertTrue("msg_B" in ids)
+        assertTrue((detail(p).items.first { it.id == "msg_B" } as TimelineItem.AssistantMessage).streaming)
+
+        // A separate session (its own projection) with the same turnId is not affected.
+        val other = projected()
+        other.applyDelta("turn_A", "msg_A_other", "other session", now = 500)
+        p.applyEvent(turnEvent(14, 610, "turn_B", "failed"))
+        assertEquals("msg_A_other", (detail(other).items.last() as TimelineItem.AssistantMessage).id)
+        assertTrue((detail(other).items.last() as TimelineItem.AssistantMessage).streaming)
+    }
+
+    @Test fun idleSessionSummaryClearsStreamingButKeepsFinalMessagesAndAwaitingDoesNotClear() {
+        val p = projected()
+        p.applyDelta("turn_2", "msg_live", "live", now = 500)
+        p.applyEvent(messageEvent(13, 600, "msg_done", role = "assistant", content = "done"))
+        p.applyEvent(sessionEvent(14, 700, status = "awaiting_action"))
+        assertTrue(detail(p).items.any { it.id == "msg_live" }) // turn still alive
+        p.applyEvent(sessionEvent(15, 800, status = "idle"))
+        val items = detail(p).items
+        assertFalse(items.any { it.id == "msg_live" })
+        assertTrue(items.any { it.id == "msg_done" }) // final message kept
+        assertTrue(items.any { it.id == "msg_u1" })
+        assertEquals(SessionStatus.IDLE, detail(p).session?.status)
+    }
+
+    @Test fun rebuildFromHistoryDoesNotRestoreStreamingOfTerminalTurn() {
+        val p = projected()
+        p.applyDelta("turn_2", "msg_live", "live", now = 500)
+        val history = sampleSnapshot().events + listOf(
+            turnEvent(13, 600, "turn_2", "cancelled"),
+        )
+        p.rebuildFromHistory(history, newHasMoreBefore = true)
+        val ids = detail(p).items.map { it.id }
+        assertFalse("msg_live" in ids)
+        assertTrue("msg_u1" in ids)
+        assertTrue("tool_1" in ids)
+        assertEquals(12L, p.lastAppliedSeq)
+    }
 }
