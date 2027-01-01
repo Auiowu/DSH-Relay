@@ -220,7 +220,7 @@ internal class FakeRelayApi : RelayApi {
     var onEvents: suspend (String, Long?, Long?, Int) -> EventsPage = { sid, before, _, _ ->
         EventsPage(
             sessionId = sid,
-            events = if (before != null && before > 8) {
+            events = if (before != null) {
                 listOf(
                     messageEvent(6, 60, "msg_u0", role = "user", content = "旧消息", turnId = "turn_0"),
                     messageEvent(7, 70, "msg_a0", role = "assistant", content = "旧回复"),
@@ -229,7 +229,7 @@ internal class FakeRelayApi : RelayApi {
                 emptyList()
             },
             latestSeq = 12,
-            hasMoreBefore = before != null && before > 8,
+            hasMoreBefore = before != null && before > 10,
         )
     }
     var onSend: suspend (String, MessageRequest) -> MessageAccepted = { sid, req ->

@@ -189,6 +189,13 @@ internal class SessionProjection(
         val savedStreams = messages.values.filter { it.streaming }.map {
             it.copy()
         }
+        val carriedOrder = order.filter { ref ->
+            when (ref) {
+                is OrderRef.Pending -> pending.containsKey(ref.clientMessageId)
+                is OrderRef.Message -> messages[ref.messageId]?.streaming == true
+                else -> false
+            }
+        }.toList()
         val currentLast = lastAppliedSeq
         val currentSession = session
         val currentSettings = settings
@@ -208,12 +215,27 @@ internal class SessionProjection(
             if (event.type == "session") return@forEach
             applyConsumedEvent(event)
         }
-        pending.values.forEach { order.add(OrderRef.Pending(it.clientMessageId)) }
+        for (ref in carriedOrder) {
+            when (ref) {
+                is OrderRef.Pending -> if (pending.containsKey(ref.clientMessageId)) order.add(ref)
+                is OrderRef.Message -> {
+                    val s = savedStreams.firstOrNull { it.messageId == ref.messageId }
+                    if (s != null && !messages.containsKey(s.messageId)) {
+                        messages[s.messageId] = s
+                        order.add(OrderRef.Message(s.messageId))
+                    }
+                }
+                else -> Unit
+            }
+        }
         savedStreams.forEach { s ->
             if (!messages.containsKey(s.messageId)) {
                 messages[s.messageId] = s
                 order.add(OrderRef.Message(s.messageId))
             }
+        }
+        pending.values.forEach { p ->
+            if (!order.contains(OrderRef.Pending(p.clientMessageId))) order.add(OrderRef.Pending(p.clientMessageId))
         }
         lastAppliedSeq = currentLast
         session = currentSession

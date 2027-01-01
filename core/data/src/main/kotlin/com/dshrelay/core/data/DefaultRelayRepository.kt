@@ -23,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -39,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -899,21 +901,25 @@ class DefaultRelayRepository internal constructor(
 
     private suspend fun handleCredentialsRevoked(reason: String) {
         if (closed) return
+        // May be invoked from the WebSocket supervisor coroutine itself: stopWs cancels that job,
+        // so the cleanup below must run in a NonCancellable context to actually clear secrets.
         invalidateWs()
-        mutex.withLock {
-            token = null
-            currentServer = null
-            currentApi = null
-            currentWsEngine = null
-            runCatching { vault.clear() }
-            runCatching { store.clearAll() }
-            _server.value = null
-            _sessions.value = emptyList()
-            _workspaces.value = emptyList()
-            _options.value = RelayOptions()
-            discardObserved("配对已失效，请重新配对。")
+        withContext(NonCancellable) {
+            mutex.withLock {
+                token = null
+                currentServer = null
+                currentApi = null
+                currentWsEngine = null
+                runCatching { vault.clear() }
+                runCatching { store.clearAll() }
+                _server.value = null
+                _sessions.value = emptyList()
+                _workspaces.value = emptyList()
+                _options.value = RelayOptions()
+                discardObserved("配对已失效，请重新配对。")
+            }
+            setConnection(ConnectionState.Unpaired)
         }
-        setConnection(ConnectionState.Unpaired)
     }
 
     private fun setUpgradeRequired(message: String?) {
