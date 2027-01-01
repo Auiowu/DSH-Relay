@@ -55,10 +55,27 @@
 | pull_request | #2 `feat/android-core` | `4a1dd7a` | success | [53102368987](https://github.com/Auiowu/DSH-Relay/actions/runs/53102368987) |
 | pull_request | #3 `feat/android-ui` | `bfd3968` | success | [53103449773](https://github.com/Auiowu/DSH-Relay/actions/runs/53103449773) |
 | push | `main` | `7183911` | success | [53103921717](https://github.com/Auiowu/DSH-Relay/actions/runs/53103921717) |
+| push | `main` | `dbe507a` | success | [53105790965](https://github.com/Auiowu/DSH-Relay/actions/runs/53105790965) |
 
 注：`4a1dd7a`、`bfd3968` 是 PR #2、#3 原评审 head 的历史 PR 分支提交（squash 合并前），不在当前 `main` 历史中；当前 `main` 上的合并提交分别为 `19ba8bd`、`7183911`。
 
-合入记录：PR #1（`dccaa36`，工程地基与 CI）、PR #2（`19ba8bd`，协议与数据核心）、PR #3（`7183911`，Compose 界面与交互）。
+合入记录：PR #1（`dccaa36`，工程地基与 CI）、PR #2（`19ba8bd`，协议与数据核心）、PR #3（`7183911`，Compose 界面与交互）、PR #5（`dbe507a`，Android 草稿 Release 工作流）。
+
+### Release Android（草稿发布）工作流
+
+工作流文件：[`../.github/workflows/release.yml`](../.github/workflows/release.yml)（name `Release Android`），触发 `push` tag `v*` 与 `workflow_dispatch`；权限顶层 `contents: read`，仅 `release` job 为 `contents: write`。
+
+- **build job**（`ubuntu-latest`，JDK 17 / Android SDK 35，Gradle wrapper 校验）：执行与第 2 节相同的 `:core:protocol:test`、`:core:data:testDebugUnitTest`、`:app:testDebugUnitTest`、`:core:data:lintDebug`、`:app:lintDebug`、`:core:data:assembleDebug`、`:app:assembleDebug`；把 `app-debug.apk` 重命名为 `dsh-relay-<tag 或 7 位 short sha>-debug.apk`，上传 artifact `dsh-relay-debug-apk`（保留 14 天）。
+- **release job**（`Draft GitHub pre-release (tags only)`）：仅在 `push` 事件且 `ref_type == tag`、`refs/tags/v*` 时运行；下载 artifact 后用 `gh` 创建**草稿** GitHub pre-release（`--draft --prerelease --generate-notes`，标题 `DSH Relay <tag> (debug build)`，附 debug APK）；若同 tag 已存在 Release（草稿或正式）则拒绝覆盖并失败。
+- **手动 `workflow_dispatch` 或普通 push 只构建并上传 artifact，不创建 Release。**
+- **未配置签名密钥/正式签名**（仅 debug 构建）；D6 分发仍待定。
+
+| 事件 | 分支 / ref | headSha | 结果 | run | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| workflow_dispatch | `main` | `dbe507a` | success | [53105867676](https://github.com/Auiowu/DSH-Relay/actions/runs/53105867676) | 2027-01-01 冒烟：`Build, test and prepare debug APK` 成功；`Draft GitHub pre-release (tags only)` 被 skipped；`gh release list` 为空（未创建任何 Release） |
+
+**未验证**：真实 `v*` tag push 触发 `release` job 创建草稿 Release 的路径尚未实测，不能据冒烟结果写成已验证。
+
 
 ## 4. 覆盖范围
 
@@ -82,7 +99,7 @@
 - 真实 Android Keystore 写入/读取/清除、密钥失效处理、Room 真机读写/WAL 行为未验证。
 - IPv6 局域网互联、多设备并发、弱网/断网/网络切换、进程被杀恢复未验证。
 - 性能压测未做：长会话帧率、内存占用、冷启动耗时无实测数据。
-- release 构建、签名、安装升级、混淆/裁剪未验证；未发布。
+- release 构建、签名、安装升级、混淆/裁剪未验证；未发布。Release Android 的 `v*` tag push 创建草稿 GitHub pre-release 的路径未实测（2027-01-01 仅手动 `workflow_dispatch` 冒烟 run 53105867676 success，`release` job 被跳过、未创建 Release）。
 
 ## 6. 设备与环境矩阵（待填写）
 
@@ -92,7 +109,7 @@
 | 测试设备 | 至少一款目标真机（记录型号、系统版本、屏幕尺寸） | 待测 |
 | 网络条件 | 同一局域网 Wi-Fi、弱网、断网、网络切换；IPv6 | 待测 |
 | 插件端环境 | 与插件仓库验证的 DSH 版本与操作系统对应，手机与电脑同一局域网 | 待联调 |
-| 构建类型 | debug（当前 CI 产物）与 release（待配置签名后验证） | 仅 debug 经 CI 构建 |
+| 构建类型 | debug（Android CI / Release Android 产物）与 release（待配置签名后验证） | 仅 debug 经 CI 构建；草稿 Release 的 tag 路径未实测 |
 
 开发机或模拟器通过只能作为开发证据，不能自动等同于目标真机全部通过。
 

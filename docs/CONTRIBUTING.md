@@ -21,6 +21,7 @@
 ```
 
 - debug APK：`app/build/outputs/apk/debug/app-debug.apk`；CI 同时上传 `dsh-relay-debug-apk` artifact（保留 14 天）。
+- **Release Android**（[`../.github/workflows/release.yml`](../.github/workflows/release.yml)，触发 `v*` tag 与 `workflow_dispatch`）：手动触发只构建并上传 debug APK artifact，不创建 Release；仅 `v*` tag push 时 `release` job 用 `gh` 创建**草稿** GitHub pre-release（`--draft --prerelease --generate-notes`，标题 `DSH Relay <tag> (debug build)`，同 tag 已有 Release 则拒绝覆盖）。真实 tag 路径未实测；2027-01-01 仅手动冒烟 run 53105867676 success（Draft 被跳过、未创建 Release）。
 - 当前无 release 签名与正式分发（D6 待定）；不要自行引入签名配置或提交签名材料。
 
 ## 文档与决策
@@ -72,7 +73,7 @@
 ## 发布（D6 确定后细化）
 
 - 许可证与分发渠道尚未确定（D6 待定）。发布前需确认：版本号与 CHANGELOG、release 签名与构建、分发渠道、安装包校验信息、已知限制。
-- 当前不提供正式安装包；CI 的 debug APK 仅作开发工件。
+- 当前不提供正式签名安装包；Android CI 的 debug APK 是开发工件。`Release Android` 草稿工作流在 `v*` tag push 时会创建草稿 pre-release（仅 debug 构建，非正式发布）；该 tag 路径尚未实测，手动 `workflow_dispatch` 只出 artifact。草稿 Release 仍需人工检查后再决定是否发布，不得视为已验证或已发布。
 
 ## 安全与敏感信息
 

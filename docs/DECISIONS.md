@@ -33,7 +33,7 @@
 | A-106 | 协议契约权威位置与版本策略 | 已关闭：插件仓库 `protocol/` 为唯一权威，v1，App vendor fixtures（A-006） | 工作区 WS-007 / A-006 |
 | A-107 | 通知与后台行为 | **待定**：首版不做通知推送；后台保活边界与后续通知内容待定 | [`PRODUCT.md`](PRODUCT.md)、[`ROADMAP.md`](ROADMAP.md) |
 | A-108 | 凭据与缓存的安全存储、应用锁/生物识别、注销清理范围 | 部分关闭：令牌用 Android Keystore AES-256-GCM；Room 缓存配对/会话/事件/设置；应用锁/生物识别未做（待定）；注销清理已实现 `revokeAndForget` | [`SECURITY.md`](SECURITY.md) |
-| A-109 | 分发方式与签名安排 | **待定**：D6；当前无 release 签名与正式分发，CI 仅产出 debug APK artifact | 工作区 D6、[`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| A-109 | 分发方式与签名安排 | **待定**：D6；当前无 release 签名与正式分发；Android CI 产出 debug APK artifact，Release Android 在 `v*` tag push 时创建草稿 pre-release（仅 debug，tag 路径未实测） | 工作区 D6、[`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | A-110 | 许可证 | **待定**：D6；确定前默认保留所有权利 | README、工作区 D6 |
 
 ---

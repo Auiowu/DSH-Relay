@@ -46,7 +46,7 @@
 | 协议权威 | 插件仓库 `protocol/`（v1 + P1–P10 澄清）；App vendor fixtures/schema 做契约测试 | A-006 |
 | 首版范围 | 配对、连接、已有会话列表/详情实时输出、发送/停止、模型/推理/团队设置、主题、断开并忘记；不做中继/语音/附件/推送/扫码/新建删除会话等 | A-008、[`PRODUCT.md`](PRODUCT.md) |
 | 验证状态 | 163 项单元测试、lint 0 errors、assembleDebug 与 Android CI 通过；真机/端到端/性能未验证 | [`TESTING.md`](TESTING.md) |
-| 许可证与分发（D6） | **待定**：无 release 签名、无正式分发，CI 仅产出 debug APK artifact | [`DECISIONS.md`](DECISIONS.md) |
+| 许可证与分发（D6） | **待定**：无 release 签名、无正式分发；Android CI 产出 debug APK artifact，Release Android 在 `v*` tag push 时创建草稿 pre-release（仅 debug，tag 路径未实测；手动触发只出 artifact） | [`DECISIONS.md`](DECISIONS.md) |
 | 通知与后台（A-107） | **待定**：首版不做通知 | [`PRODUCT.md`](PRODUCT.md) |
 
 ## 命令速查

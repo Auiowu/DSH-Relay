@@ -103,18 +103,26 @@
 
 未使用 Hilt/Koin/Retrofit/material-icons-extended。
 
-## 7. 安全边界与明确未做
+## 7. CI/CD 与草稿发布
+
+- **Android CI**（[`../.github/workflows/android.yml`](../.github/workflows/android.yml)）：`pull_request` 到 `main`、`push` 到 `main`、`workflow_dispatch`；运行三模块单测、两模块 lint 与 `assembleDebug`，上传 `dsh-relay-debug-apk` artifact（保留 14 天）。
+- **Release Android**（[`../.github/workflows/release.yml`](../.github/workflows/release.yml)）：触发 `push` tag `v*` 与 `workflow_dispatch`；顶层权限 `contents: read`，仅 `release` job 为 `contents: write`。build job 运行同一组测试/lint/`assembleDebug`，把 debug APK 重命名为 `dsh-relay-<tag 或 7 位 short sha>-debug.apk` 并上传 artifact。`release` job 仅在 `push` 且 `ref_type == tag`、`refs/tags/v*` 时运行，用 `gh` 创建**草稿** GitHub pre-release（`--draft --prerelease --generate-notes`，标题 `DSH Relay <tag> (debug build)`，附 debug APK；同 tag 已存在 Release 则拒绝覆盖）。
+- **手动 `workflow_dispatch` 或普通 push 只构建并上传 artifact，不创建 Release。** 未配置签名密钥/正式签名，产物仅为 debug 构建；D6 分发仍待定。
+- **验证状态**：2027-01-01 手动 `workflow_dispatch` 冒烟 run 53105867676 success（build 成功、`Draft GitHub pre-release` 被 skipped、未创建任何 Release）；同日 `main` 的 Android CI run 53105790965 success。真实 `v*` tag push 触发草稿 Release 的路径**未实测**。
+
+## 8. 安全边界与明确未做
 
 - App 只负责自身凭据保护、传输校验与按协议请求；**权限裁决点在插件/DSH**，隐藏 UI 入口不等于安全控制。
 - 未实现：中继/外网、证书轮换与多指纹、生物识别/应用锁、通知/后台保活、崩溃上报、截屏限制、二维码/深链外部唤起。
 - 真机 Keystore/Room 行为、证书错误/过期/轮换、真实局域网中间人场景、IPv6、多设备并发均未验证；见 [`SECURITY.md`](SECURITY.md) 与 [`TESTING.md`](TESTING.md)。
 
-## 8. 关键文件
+## 9. 关键文件
 
 | 主题 | 文件 |
 | --- | --- |
 | 工程与版本 | [`../settings.gradle.kts`](../settings.gradle.kts)、[`../build.gradle.kts`](../build.gradle.kts)、[`../gradle/libs.versions.toml`](../gradle/libs.versions.toml) |
 | CI | [`../.github/workflows/android.yml`](../.github/workflows/android.yml) |
+| 草稿发布 | [`../.github/workflows/release.yml`](../.github/workflows/release.yml)（Release Android：手动只出 artifact，`v*` tag 创建草稿 pre-release） |
 | 协议常量与 DTO | [`../core/protocol/src/main/kotlin/com/dshrelay/protocol/`](../core/protocol/src/main/kotlin/com/dshrelay/protocol/)（`ProtocolConstants.kt`、`Models.kt`、`Frames.kt`、`SessionEvent.kt`、`PairingUri.kt`、`CertificateFingerprint.kt`、`SettingsPatch.kt`） |
 | 协议 vendor 说明 | [`../core/protocol/PROTOCOL_VENDOR.md`](../core/protocol/PROTOCOL_VENDOR.md) |
 | 仓库契约与模型 | [`../core/data/src/main/kotlin/com/dshrelay/core/data/RelayModels.kt`](../core/data/src/main/kotlin/com/dshrelay/core/data/RelayModels.kt) |
@@ -130,7 +138,7 @@
 | 主题与组件 | [`../app/src/main/java/com/dshrelay/app/ui/theme/`](../app/src/main/java/com/dshrelay/app/ui/theme/)、[`../app/src/main/java/com/dshrelay/app/ui/components/`](../app/src/main/java/com/dshrelay/app/ui/components/) |
 | Manifest 与备份规则 | [`../app/src/main/AndroidManifest.xml`](../app/src/main/AndroidManifest.xml)、[`../app/src/main/res/xml/data_extraction_rules.xml`](../app/src/main/res/xml/data_extraction_rules.xml)、[`../core/data/src/main/AndroidManifest.xml`](../core/data/src/main/AndroidManifest.xml) |
 
-## 9. 已验证与未验证
+## 10. 已验证与未验证
 
 | 方面 | 已验证（自动化测试 / CI） | 未验证（需真机或真实环境） |
 | --- | --- | --- |
@@ -139,5 +147,6 @@
 | UI | ViewModel 行为与纯逻辑（51 项）、Debug 构建与 lint | Compose 实际渲染与视觉截图、412×916、字体缩放、IME/键盘 insets、HyperOS 后台 |
 | 存储安全 | 代码与静态配置（Keystore 加密、备份排除、明文禁用、权限） | 真机 Keystore/Room 行为、证书轮换、截屏/通知泄露场景 |
 | 性能 | 无 | 长会话帧率、内存、冷启动耗时 |
+| CI / 发布 | Android CI 通过；Release Android 手动触发冒烟 success（仅 build artifact，release job skipped，未创建 Release） | `v*` tag push 创建草稿 pre-release 路径、同 tag 拒绝覆盖、release 签名与正式分发 |
 
 完整证据与命令见 [`TESTING.md`](TESTING.md)；安全条目状态见 [`SECURITY.md`](SECURITY.md)。
