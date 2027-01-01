@@ -6,8 +6,9 @@
 ## 30 秒了解
 
 - **这个仓库是什么**：连接远程电脑上 DeepSeek Harness（DSH）的 Android 手机 APP（Kotlin + Jetpack Compose），首版只做局域网直连。
-- **现在在哪**：正式制作阶段（2027-01-01 起）。首版 Android 切片已合并到 `main`：工程地基（PR #1）、协议与数据核心（PR #2）、Compose 界面与交互（PR #3）。自动化测试 163 项通过，Android CI 通过，debug APK 由 CI 产出 artifact。
-- **还差什么**：真机/模拟器运行与截图验收、真实插件运行时与真实局域网端到端联调、HyperOS 后台/弱网/性能实测、release 签名与分发（D6 待定，许可证待定）。在补齐这些证据前，首版不能写成“已验证”“可用”或“已发布”。
+- **现在在哪**：正式制作阶段（2027-01-01 起）。首版 Android 已合入 `main`（PR #1–#3）；真机首轮验收与 D1–D5 修复也已合并（PR #7/#8/#9，当前 `main` = `82a4a44`）。自动化测试 **192 项**通过（protocol 47 + data 71 + app 74），Android CI 通过，debug APK 由 CI 产出 artifact。
+- **真机验收**：2027-01-01 在 Redmi K70 至尊版（Android 17/API 37，1220×2712，520dpi）完成首轮验收——测试用本地模拟中继跑通配对/列表/详情/发送/流式/取消/三弹层/项目/我的/主题/重启保持/断开；真实 DSH 中已授权安装的插件 v0.1.0-preview.3 完成只读联调（真实任务/历史/工具卡/模型推理档位/9 个工作区/撤销配对）。
+- **还差什么**：真实 DSH 写操作（发送/取消/改真实会话设置）、真实 DSH 上的 D1 自动滚动（仅模拟中继复测）、横屏/系统字体缩放/IME、弱网/后台/进程被杀、加载更早到底/工具卡展开/性能量化；release 签名与分发（D6 待定，许可证待定）。首版仍不能写成“全部已验证”“已正式发布”。
 - **谁定方案与发布**：许可证、分发渠道、是否上架等仍由用户决定；已接受工程决定见 [`DECISIONS.md`](DECISIONS.md)。
 
 ## 阅读顺序
@@ -45,7 +46,7 @@
 | 配对与凭据 | `dshrelay://pair?...` 配对 URI + 证书指纹 pin；设备令牌存 Android Keystore（AES-256-GCM） | A-005 |
 | 协议权威 | 插件仓库 `protocol/`（v1 + P1–P10 澄清）；App vendor fixtures/schema 做契约测试 | A-006 |
 | 首版范围 | 配对、连接、已有会话列表/详情实时输出、发送/停止、模型/推理/团队设置、主题、断开并忘记；不做中继/语音/附件/推送/扫码/新建删除会话等 | A-008、[`PRODUCT.md`](PRODUCT.md) |
-| 验证状态 | 163 项单元测试、lint 0 errors、assembleDebug 与 Android CI 通过；真机/端到端/性能未验证 | [`TESTING.md`](TESTING.md) |
+| 验证状态 | 192 项单元测试（47+71+74）、lint 0 errors、assembleDebug 与 Android CI 通过；真机首轮验收完成（模拟中继 + 真实插件只读）；真实 DSH 写操作、弱网/后台、性能量化等未验证 | [`TESTING.md`](TESTING.md) |
 | 许可证与分发（D6） | **待定**：无 release 签名、无正式分发；Android CI 产出 debug APK artifact，Release Android 在 `v*` tag push 时创建草稿 pre-release（仅 debug，tag 路径未实测；手动触发只出 artifact） | [`DECISIONS.md`](DECISIONS.md) |
 | 通知与后台（A-107） | **待定**：首版不做通知 | [`PRODUCT.md`](PRODUCT.md) |
 

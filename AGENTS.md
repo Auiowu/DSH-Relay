@@ -21,7 +21,7 @@
 
 ## 当前阶段硬约束（正式制作阶段，2027-01-01 起）
 
-- **正式制作阶段已开始，首版 Android 切片已合并。** 用户于 2027-01-01 确认 Android 首发、局域网直连并授权按 [`docs/DECISIONS.md`](docs/DECISIONS.md) 的已接受决定制作。工程地基（PR #1）、协议与数据核心（PR #2）、Compose 界面（PR #3）已合并到 `main`；下一步重点是真实插件运行时联调、红米 K70 至尊版 / HyperOS 真机验收与真实局域网端到端验证。在完成这些验证前，不得把首版写成“已验证”“可用”或“已完成正式发布”。
+- **正式制作阶段已开始，首版 Android 切片已合并，真机首轮验收已完成。** 用户于 2027-01-01 确认 Android 首发、局域网直连并授权按 [`docs/DECISIONS.md`](docs/DECISIONS.md) 的已接受决定制作。工程地基（PR #1）、协议与数据核心（PR #2）、Compose 界面（PR #3）已合并到 `main`；真机首轮验收发现的 D1–D5 缺陷修复已合并（PR #7 `0598af7`、PR #8 `070b051`、PR #9 `82a4a44`，当前 `main` = `82a4a44`）。真机（Redmi K70 至尊版，Android 17/API 37）用测试用本地模拟中继完成配对、列表、详情、发送/流式/取消、三弹层、主题、重启保持与断开并忘记，并用真实 DSH 中已授权安装的插件 v0.1.0-preview.3 做只读联调（配对/真实任务/历史/工具卡/模型推理档位/项目/撤销）。**未验证**：真实 DSH 的写操作（发送/取消/改真实会话设置）、真实 DSH 上的 D1 自动滚动（仅模拟中继复测）、弱网/断网长时重连、进程被杀恢复、横屏、字体缩放、加载更早到底、工具卡展开、空剪贴板、推送；无崩溃/ANR 记录。首版仍不得写成“已正式发布”或“全部已验证”；D6 仍待定。
 - **未经用户授权，不得把插件安装或启用到用户现有 DSH profile，不得修改用户 profile 或配置。** 安装/启用只通过正式路径进行；不得提交密钥、令牌、`.env`、签名文件、`node_modules`、构建产物或本地绝对路径。
 - **没有实际运行和验证过的内容，不写成“已实现”“可用”“已验证”。** 代码合入可写“已实现（合入 `main`；自动化测试覆盖）”，并同时标明真机、端到端等未验证项。状态词统一使用：`已确认`、`待定`、`提案`、`进行中`、`已完成`、`已验证`、`草案`、`计划`；决策用 `已接受` / `待定` / `已废弃` / `被替代`；安全要求用 `计划` / `进行中` / `已验证`。
 - **代码、测试与 CI 结果以本仓库 PR、GitHub Actions 与 `main` 上代码为准。** 文档不编造测试结果、提交哈希或 PR 号；未验证项必须明确标出。
@@ -38,6 +38,8 @@
   ```bash
   ./gradlew --no-daemon :core:protocol:test :core:data:testDebugUnitTest :app:testDebugUnitTest :core:data:lintDebug :app:lintDebug :core:data:assembleDebug :app:assembleDebug
   ```
+
+  当前自动化测试 192 项（`:core:protocol` 47 + `:core:data` 71 + `:app` 74），lint 0 errors，`assembleDebug` 成功；真机首轮验收见 [`docs/TESTING.md`](docs/TESTING.md)。
 
   `assembleDebug` 产出 `app/build/outputs/apk/debug/app-debug.apk`；APK 只作为 CI Actions 工件，不提交仓库。当前没有 release 签名配置；发布侧只有 `Release Android` 草稿工作流（`.github/workflows/release.yml`，仅 debug 构建）：`v*` tag push 或手动 `workflow_dispatch` 触发，手动触发只构建并上传 artifact，`v*` tag 才创建草稿 GitHub pre-release；真实 tag 路径未实测；D6 分发仍待定。
 
@@ -60,7 +62,7 @@
 - **备份排除**：`allowBackup=false`、`fullBackupContent=false`，`dataExtractionRules` 排除 cloud-backup 与 device-transfer 的全部域。
 - **权限最小化**：当前仅声明 `INTERNET`（`:app`）与 `ACCESS_NETWORK_STATE`（`:core:data`）；不申请相机、通知、生物识别等无关权限。新增权限需先更新 [`docs/SECURITY.md`](docs/SECURITY.md) 与 [`docs/PRODUCT.md`](docs/PRODUCT.md)。
 - **不提交**签名密钥、keystore、`keystore.properties`、`.env`、真实令牌、配对码或任何真实凭据；不把插件端或中继服务端代码复制进本仓库。
-- **安全条目只在验证后改状态**：只有带自动化测试、CI 或真机证据的条目才可写“已验证”，并在 [`docs/SECURITY.md`](docs/SECURITY.md) 与 [`docs/TESTING.md`](docs/TESTING.md) 标注证据；真机 Keystore/Room 行为、真实局域网端到端、证书轮换等尚未验证，必须保持“计划/进行中/未验证”。
+- **安全条目只在验证后改状态**：只有带自动化测试、CI 或真机证据的条目才可写“已验证”，并在 [`docs/SECURITY.md`](docs/SECURITY.md) 与 [`docs/TESTING.md`](docs/TESTING.md) 标注证据；真机配对 token 经 Keystore 保存并重启恢复、TLS pin 握手与撤销已在首轮验收通过，但 Keystore 密钥失效/轮换、证书不匹配/轮换、真实 DSH 写路径、弱网/进程被杀等尚未验证，必须保持“计划/进行中/未验证”。
 
 ## 手机端工程规则（Android 首版适用）
 
@@ -69,8 +71,8 @@
 - **测试要求**：新行为补单测；协议与投影逻辑用纯 JVM 测试；网络层用 `MockWebServer` + `okhttp-tls` 自签证书；Android Keystore、Room 真机行为、Compose 实际渲染/截图、真机交互必须真机或模拟器验证，单元测试不能替代。
 - **生成物**：不提交 `build/`、`.gradle/`、`local.properties`、`*.apk` 等；debug APK 由 CI artifact 提供。
 - **能力降级**：模型/推理等级/团队协作等设置由服务端 `options` 与 `session settings` 决定；不支持时置灰或提示，不呈现假数据。当前首版不包含语音输入、附件、推送、新建/删除会话、QR 扫码与手工 host/port 输入。
-- **后台与恢复**：代码已实现连接监督、退避重连、心跳、resync 与前台恢复逻辑，但 HyperOS/真机后台、进程被杀恢复与弱网行为尚未验证，文档必须如实标注。
-- **适配与可访问性**：已实现浅色/深色/跟随系统主题、系统字体与部分可访问性标签；412×916、字体缩放与 IME 键盘 insets 的真机渲染尚未验收。
+- **后台与恢复**：代码已实现连接监督、退避重连、心跳、resync 与前台恢复逻辑；真机已验收应用重启后配对恢复与主题保持，但 HyperOS 后台/前台切换、弱网/断网长时重连、进程被杀恢复尚未验证，文档必须如实标注。
+- **适配与可访问性**：已实现浅色/深色/跟随系统主题（真机首轮验收通过）、系统字体与部分可访问性标签；横屏、系统字体缩放、IME 键盘 insets、412×916 与空闲状态尚未验收。
 - **状态诚实**：设计稿、PR 描述与测试桩结果不能冒充真机运行结果；未验证项写“未验证”。
 
 ## 文档维护
